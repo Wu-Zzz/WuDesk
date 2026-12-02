@@ -7,6 +7,18 @@ on:
     branches: [mesh]
     paths-ignore: ["**/*.md", "mesh/android/**", "apps/android/**", ".github/workflows/mesh-android.yml"]
   workflow_dispatch:
+    inputs:
+      mac_only:
+        type: boolean
+        description: Build and verify only the Mac installer
+        default: false
+      mac_runner:
+        type: choice
+        options: [macos-15, macos-26, xcode-27]
+        description: Apple Silicon runner image
+      build_ref:
+        type: string
+        description: Optional exact source commit to rebuild
 permissions:
   contents: read
 jobs:
@@ -15,17 +27,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - platform: macOS-arm64
-            os: macos-15
-          - platform: Windows-x64
-            os: windows-2022
-    runs-on: ${{ matrix.os }}
+        platform: ${{ fromJSON(inputs.mac_only && '["macOS-arm64"]' || '["macOS-arm64","Windows-x64"]') }}
+    runs-on: ${{ matrix.platform == 'macOS-arm64' && (inputs.mac_runner || 'macos-15') || 'windows-2022' }}
     timeout-minutes: 210
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+          ref: ${{ inputs.build_ref || github.sha }}
       - uses: actions/setup-go@v6
         with:
           go-version: '1.27.4'
@@ -58,12 +67,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: macos-15
-            platform: macOS-arm64
-          - os: windows-2022
-            platform: Windows-x64
-    runs-on: ${{ matrix.os }}
+        platform: ${{ fromJSON(inputs.mac_only && '["macOS-arm64"]' || '["macOS-arm64","Windows-x64"]') }}
+    runs-on: ${{ matrix.platform == 'macOS-arm64' && (inputs.mac_runner || 'macos-15') || 'windows-2022' }}
     timeout-minutes: 12
     steps:
       - uses: actions/download-artifact@v6
