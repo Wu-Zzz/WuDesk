@@ -16,7 +16,7 @@ Windows 安装器可复用已有的 Tailscale 服务。Mac 整合版使用独立
 
 1. 在 fork 的 `mcp` 分支使用 **Sync fork** 更新，或运行 `gh repo sync Wu-Zzz/crossdesk -b mcp`。
 2. 跟进正式版时，在本地从最新 `mesh` 创建升级分支，获取官方标签并用 `git merge <官方标签>` 合并。若准备跟进整个开发分支，也可以选择 `origin/mcp`。如有冲突，在升级分支中解决。
-3. 安卓使用带 SHA-256 校验的官方 ARM64 原生库。若新版本改变了 JNI 或 MiniRTC，请在同一升级分支更新 [APK 标签和校验值](android/native-release.json)，使其对应新源码。
+3. Android 原生库和 Java 客户端由同一提交构建。发布时更新 [Mesh 版本清单](version.json)，三个安装包构建通过后，将清单以 `mesh-version.json` 为文件名与安装包一起发布到本 fork 的最新正式 Release。客户端通过这个发布清单检查更新。
 4. 把升级分支推到 **Wu-Zzz/crossdesk**，在这个 fork 内创建目标分支为 `mesh` 的 PR。检查桌面打包、安装和 Android 构建结果。合并时选择 **Create a merge commit**，保留官方版本的提交历史，供下次升级使用。
 
 桌面的 Tailscale 版本和提交号在 [构建脚本](build.py) 中，Tailscale Android 的提交号在 [安卓工作流](../.github/workflows/mesh-android.yml) 中，均可单独开升级 PR。

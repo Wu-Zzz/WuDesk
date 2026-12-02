@@ -1,8 +1,6 @@
 """Build the integrated client using this fork and a disposable Tailscale checkout."""
 import argparse
-import hashlib
 import json
-import re
 import shutil
 import subprocess
 import xml.etree.ElementTree as ET
@@ -22,29 +20,12 @@ def replace(path, before, after):
 
 
 def integrate(ts, crossdesk, apk):
-    release = json.loads(Path(__file__).with_name("native-release.json").read_text())
-    if hashlib.sha256(apk.read_bytes()).hexdigest() != release["sha256"]:
-        raise ValueError("CrossDesk APK digest mismatch")
+    version = json.loads(Path(__file__).resolve().parents[1].joinpath("version.json").read_text())["version"]
     with ZipFile(apk) as bundle:
-        # Some releases reuse a mobile APK from an earlier desktop-only commit.
         revision = json.loads(bundle.read("assets/SourceMetadata.json"))["revision"]
-        if not re.fullmatch("[0-9a-f]{40}", revision):
-            raise ValueError("Invalid source commit in the official APK metadata")
-        native_inputs = [
-            "apps/android/native", "apps/android/app/build.gradle",
-            "apps/android/app/src/main/java/cn/crossdesk/mobile/NativeSession.java",
-            "apps/android/scripts/build_native.py", "deps/submodules/minirtc",
-            "libs/controller", "libs/wire",
-        ]
-        changed = subprocess.check_output(
-            ["git", "diff", "--name-only", "--ignore-submodules=dirty", revision, "--", *native_inputs],
-            cwd=crossdesk, text=True,
-        )
-        if changed:
-            raise ValueError(
-                f"The official APK was built at {revision}. Update mesh/android/native-release.json "
-                f"to a matching ARM64 release before packaging these changed native inputs:\n{changed}"
-            )
+        head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=crossdesk, text=True).strip()
+        if revision != head:
+            raise ValueError("CrossDesk native APK must be built from the same commit as the Java client")
         root = ts / "android"
         lib = root / "crossdesk"
         src = lib / "src/main"
@@ -85,6 +66,7 @@ def integrate(ts, crossdesk, apk):
     gradle = root / "build.gradle.kts"
     replace(gradle, "  alias(libs.plugins.android.application)", "  alias(libs.plugins.android.application)\n  alias(libs.plugins.android.library) apply false")
     replace(gradle, "    minSdk = 26", '    applicationId = "io.github.wuzzz.crossdeskmesh"\n    ndk { abiFilters += "arm64-v8a" }\n    minSdk = 26')
+    replace(gradle, 'versionName = getVersionProperty("VERSION_LONG")', f'versionName = "{version}"')
     replace(gradle, "  // Android dependencies.", '  implementation(project(":crossdesk"))\n  // Android dependencies.')
     manifest = root / "src/main/AndroidManifest.xml"
     manifest.write_text(manifest.read_text().replace('android:label="Tailscale"', 'android:label="CrossDesk Mesh"').replace('android:label="@string/app_name"', 'android:label="CrossDesk Mesh"'))

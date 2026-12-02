@@ -8,7 +8,10 @@ on:
 permissions:
   contents: read
 jobs:
+  native:
+    uses: ./.github/workflows/build-android.yml
   apk:
+    needs: native
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -30,10 +33,13 @@ jobs:
         with:
           go-version-file: upstream/tailscale/go.mod
           cache-dependency-path: upstream/tailscale/go.sum
+      - uses: actions/download-artifact@v6
+        with:
+          name: crossdesk-android-arm64-unsigned-${{ needs.native.outputs.version }}
+          path: upstream/native
       - name: Integrate CrossDesk client and peer selection
         run: |
-          release=$(jq -er '.tag' mesh/android/native-release.json)
-          curl -fLsS --retry 3 -o upstream/native.apk "https://github.com/kunkundi/crossdesk/releases/download/${release}/crossdesk-android-arm64-${release}.apk"
+          cp upstream/native/*.apk upstream/native.apk
           python3 mesh/android/prepare.py upstream/tailscale . upstream/native.apk
       - name: Install Android SDK
         run: |

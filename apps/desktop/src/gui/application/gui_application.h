@@ -31,7 +31,7 @@ namespace updater { class Controller; }
 // device, clipboard, transfer and settings behavior.
 class GuiApplication final : private GuiRuntime {
 public:
-  GuiApplication();
+  explicit GuiApplication(std::unique_ptr<ConfigCenter> config = nullptr);
   ~GuiApplication();
 
   int Run(bool login_launch = false);
@@ -100,6 +100,7 @@ private:
                    bool gallery_window);
   bool DeleteGroup(const std::string& name);
   void ReleasePressedInput(bool preserve_local_ui = false);
+  void ReleasePressedMouseButtons();
   void ReleaseControl(bool preserve_local_ui = false);
   void SyncAudioPlayback();
   void SaveGalleryWindowState();
@@ -123,6 +124,8 @@ private:
   void RequestVideoPresent();
   void UpdateVideoFrameScheduler();
   void SyncStreamKeyboardFocus();
+  bool RequestWindowFullscreen(StreamView& view);
+  bool WindowFullscreenKeyDown();
   void SetStreamKeyboardFocus(StreamView& view, bool focused);
   bool AcceptStreamInput(StreamView& view);
   void SyncIncomingControllers();
@@ -137,9 +140,18 @@ private:
 #endif
   void UpdateLocalization();
   void ResetSettingsUi(bool gallery_window = false);
+  void SyncMacosModifierSwapSetting();
   bool ValidateSelfHostedSettingsFromUi(bool gallery_window = false);
   bool SaveSettingsFromUi(bool gallery_window = false);
   bool PersistSettingsFromUi(bool gallery_window);
+  void StopIdConnections();
+  bool CanChangeIpOnlyPolicy() const;
+  bool SaveIpOnlyPolicy(bool only);
+  void SyncIpOnlyPolicyUi();
+#if _WIN32
+  uint64_t next_ip_only_conflict_check_ = 0;
+  bool ip_only_conflict_ = false;
+#endif
   void ApplySettingsFromConfig(bool reconnect);
 #if _WIN32 && CROSSDESK_PORTABLE
   void CheckPortableWindowsService();

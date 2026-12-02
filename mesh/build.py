@@ -1,5 +1,6 @@
 """Build CrossDesk Mesh from this checkout with the pinned Tailscale daemon and CLI."""
 import hashlib
+import json
 import os
 import platform
 import shutil
@@ -87,9 +88,7 @@ def build():
     for exe in ("git", "go", "xmake"):
         if not shutil.which(exe):
             raise RuntimeError(f"Missing build tool: {exe}")
-    version = subprocess.check_output(
-        [sys.executable, DESK / "scripts/version.py", "show", "desktop", "--field", "version"],
-        text=True, cwd=DESK).strip()
+    version = json.loads((MESH / "version.json").read_text())["version"]
     WORK.mkdir(parents=True, exist_ok=True)
     DIST.mkdir(exist_ok=True)
     run("git", "submodule", "update", "--init", "--recursive", cwd=DESK)
