@@ -1,5 +1,6 @@
 ; Set search path
 !addincludedir "${__FILEDIR__}"
+!addplugindir /x86-unicode "${__FILEDIR__}"
 
 ; Installer initial constants
 !define PRODUCT_NAME "CrossDesk"
@@ -118,6 +119,22 @@ installApp:
     ; output directory after building crossdesk; its License.txt ships with it.
     File /r "..\..\..\..\build\windows\x64\release\usbmmidd_v2"
 
+!ifdef CROSSDESK_MESH
+    File /oname=mesh-cli.exe "..\..\..\..\build\mesh\payload\tailscale.exe"
+    InitPluginsDir
+    SetOutPath "$PLUGINSDIR\mesh"
+    File "..\..\..\..\build\mesh\payload\tailscaled.exe"
+    File "..\..\..\..\build\mesh\payload\wintun.dll"
+    File "..\..\..\..\build\mesh\payload\Wintun-LICENSE.txt"
+    File "..\..\..\..\build\mesh\payload\Tailscale-LICENSE.txt"
+    File "..\..\..\..\build\mesh\payload\windows-network.ps1"
+    ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\mesh\windows-network.ps1" -Action Install' $0
+    ${If} $0 != 0
+        MessageBox MB_ICONSTOP "CrossDesk network service installation failed."
+        Abort
+    ${EndIf}
+    SetOutPath "$INSTDIR"
+!endif
     Call RegisterInstalledService
 
     ; Import the previous user's startup preference after installing service
@@ -184,6 +201,16 @@ uninstallApp:
     ${OrIf} $0 != 0
         MessageBox MB_ICONEXCLAMATION|MB_OK "Could not remove CrossDesk auto-start. Remove any remaining CrossDesk Autostart tasks in Task Scheduler."
     ${EndIf}
+!ifdef CROSSDESK_MESH
+    InitPluginsDir
+    SetOutPath "$PLUGINSDIR"
+    File /oname=mesh-remove.ps1 "..\..\..\..\build\mesh\payload\windows-network.ps1"
+    ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\mesh-remove.ps1" -Action Remove' $0
+    ${If} $0 != 0
+        MessageBox MB_ICONSTOP "Could not remove the bundled network service."
+        Abort
+    ${EndIf}
+!endif
     Call un.UnregisterInstalledService
     SetShellVarContext all
     IfFileExists "$APPDATA\CrossDeskUnattended" 0 keepMachineProfile

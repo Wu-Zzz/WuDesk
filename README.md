@@ -1,3 +1,5 @@
+**CrossDesk Mesh** integrates Tailscale into the desktop and Android clients. [Builds, usage and upstream updates](mesh/README.md).
+
 <div align="center">
   <img src="docs/images/crossdesk-banner.svg" width="420" alt="CrossDesk logo with the icon on the left and a two-tone wordmark on the right" />
   <p>A lightweight, cross-platform remote desktop for computers, browsers, mobile devices, and terminals, with DeskHub for viewing and controlling multiple desktops.</p>

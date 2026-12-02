@@ -16,3 +16,7 @@ xcuserdata/
 
 # CLI npm dependencies
 node_modules/
+
+# Local Mesh build outputs
+/dist/
+/mesh/**/__pycache__/

@@ -1,0 +1,101 @@
+#pragma once
+#include "mesh_status.h"
+#include <SDL3/SDL.h>
+#include <chrono>
+#include <optional>
+
+namespace mesh {
+inline std::string cli_path() {
+#ifdef _WIN32
+    const auto base = SDL_GetBasePath();
+    return base ? std::string(base) + "mesh-cli.exe" : std::string{};
+#elif defined(__APPLE__)
+    return "/Library/PrivilegedHelperTools/CrossDeskMesh/tailscale";
+#else
+    return {};
+#endif
+}
+
+// GUI-thread owned. SDL exposes nonblocking pipes: drain before polling for exit.
+class Command {
+public:
+    Command() = default;
+    Command(const Command&) = delete;
+    Command& operator=(const Command&) = delete;
+    ~Command() { stop(); }
+    bool active() const { return child_ != nullptr; }
+    bool start(bool login) {
+        if (child_) return false;
+        const auto cli = cli_path();
+        if (cli.empty()) return false;
+        std::vector<const char*> args{cli.c_str()};
+#ifdef __APPLE__
+        args.push_back("--socket=/var/run/crossdesk-mesh.sock");
+#endif
+        if (login) args.insert(args.end(), {"up", "--json", "--timeout=90s"});
+        else args.insert(args.end(), {"status", "--json"});
+        args.push_back(nullptr);
+        auto props = SDL_CreateProperties();
+        SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, args.data());
+        SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_APP);
+        SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDERR_NUMBER, SDL_PROCESS_STDIO_NULL);
+        child_ = SDL_CreateProcessWithProperties(props);
+        SDL_DestroyProperties(props);
+        deadline_ = Clock::now() + std::chrono::seconds(login ? 100 : 8);
+        return child_ != nullptr;
+    }
+    struct Result { int code; std::string output; };
+    std::optional<Result> poll() {
+        if (!child_) return {};
+        auto pipe = SDL_GetProcessOutput(child_);
+        if (!pipe || Clock::now() > deadline_) { stop(); return Result{-1, {}}; }
+        char block[8192];
+        // Limit work per GUI frame even when the pipe is continuously readable.
+        for (int i = 0; i < 16; ++i) {
+            const size_t n = SDL_ReadIO(pipe, block, sizeof block);
+            if (!n) break;
+            bytes_.append(block, n);
+            if (bytes_.size() > 8 * 1024 * 1024) { stop(); return Result{-1, {}}; }
+            if (i == 15) return {};
+        }
+        int code = -1;
+        if (!SDL_WaitProcess(child_, false, &code)) return {};
+        // A child may have written after the last empty pipe read.
+        while (auto n = SDL_ReadIO(pipe, block, sizeof block)) {
+            bytes_.append(block, n);
+            if (bytes_.size() > 8 * 1024 * 1024) { stop(); return Result{-1, {}}; }
+        }
+        Result result{code, std::move(bytes_)};
+        SDL_DestroyProcess(child_); child_ = nullptr; bytes_.clear();
+        return result;
+    }
+private:
+    using Clock = std::chrono::steady_clock;
+    SDL_Process* child_ = nullptr;
+    Clock::time_point deadline_{};
+    std::string bytes_;
+    void stop() {
+        if (child_) {
+            SDL_KillProcess(child_, true);
+            SDL_WaitProcess(child_, true, nullptr);
+            SDL_DestroyProcess(child_); child_ = nullptr;
+        }
+        bytes_.clear();
+    }
+};
+
+class Client {
+public:
+    Command status, login;
+    std::vector<Peer> displayed;
+    std::chrono::steady_clock::time_point next{};
+    bool open_browser = false;
+    bool login_failed = false;
+    void sign_in() {
+        login_failed = false;
+        open_browser = login.active() || login.start(true);
+        login_failed = !open_browser;
+        next = {};
+    }
+};
+}

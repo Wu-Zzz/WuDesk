@@ -1,0 +1,37 @@
+import { Button, ScrollView } from "std-widgets.slint";
+export struct MeshPeer { name: string, ip: string }
+export component MeshPanel inherits Rectangle {
+    in property <string> status;
+    in property <bool> can-login;
+    in property <[MeshPeer]> peers;
+    callback close();
+    callback login();
+    callback connect-peer(string);
+    background: #0007;
+    TouchArea { clicked => { root.close(); } }
+    Rectangle {
+        width: min(420px, parent.width - 40px);
+        height: min(420px, parent.height - 40px);
+        x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+        border-radius: 10px; background: #fafafa;
+        TouchArea {}
+        VerticalLayout {
+            padding: 18px; spacing: 10px;
+            HorizontalLayout {
+                Text { text: "Tailscale 设备"; font-size: 18px; color: #202934; vertical-alignment: center; }
+                Button { text: "关闭"; clicked => { root.close(); } }
+            }
+            Text { text: root.status; color: #465467; wrap: word-wrap; }
+            if root.can-login: Button { text: "连接 Tailscale"; clicked => { root.login(); } }
+            ScrollView {
+                VerticalLayout {
+                    alignment: start; spacing: 5px;
+                    for device in root.peers: Button {
+                        text: device.name + "   " + device.ip;
+                        clicked => { root.connect-peer(device.ip); }
+                    }
+                }
+            }
+        }
+    }
+}

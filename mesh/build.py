@@ -1,0 +1,115 @@
+"""Build CrossDesk Mesh from this checkout with the pinned Tailscale daemon and CLI."""
+import hashlib
+import os
+import platform
+import shutil
+import subprocess
+import sys
+import tempfile
+import urllib.request
+import zipfile
+from pathlib import Path
+
+MESH = Path(__file__).resolve().parent
+DESK = MESH.parent
+WORK = DESK / "build/mesh"
+DIST = DESK / "dist"
+PAYLOAD = WORK / "payload"
+TS_REV = "cbc74fe48ef1b1649f69a4d9a602319427e25102"
+TS = WORK / ("tailscale-" + TS_REV)
+WINTUN_SHA = "07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51"
+
+
+def run(*args, cwd=None, env=None):
+    subprocess.run([str(a) for a in args], cwd=cwd, check=True, env=env)
+
+
+def checkout_tailscale():
+    if not TS.exists():
+        with tempfile.TemporaryDirectory(dir=WORK) as tmp:
+            clone = Path(tmp) / "src"
+            run("git", "clone", "--depth=1", "--branch", "v1.104.7",
+                "https://github.com/tailscale/tailscale.git", clone)
+            clone.rename(TS)
+    actual = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=TS, text=True).strip()
+    if actual != TS_REV:
+        raise RuntimeError(f"{TS}: expected {TS_REV}, found {actual}")
+
+
+def network_payload(windows):
+    PAYLOAD.mkdir(exist_ok=True)
+    suffix = ".exe" if windows else ""
+    for binary in ("tailscale", "tailscaled"):
+        run("go", "build", "-trimpath", "-o", PAYLOAD / (binary + suffix), "./cmd/" + binary, cwd=TS)
+    shutil.copyfile(TS / "LICENSE", PAYLOAD / "Tailscale-LICENSE.txt")
+    if windows:
+        archive = WORK / "wintun-0.14.1.zip"
+        if not archive.exists() or hashlib.sha256(archive.read_bytes()).hexdigest() != WINTUN_SHA:
+            with urllib.request.urlopen("https://www.wintun.net/builds/wintun-0.14.1.zip", timeout=60) as response:
+                data = response.read()
+            if hashlib.sha256(data).hexdigest() != WINTUN_SHA:
+                raise RuntimeError("Wintun archive checksum mismatch")
+            archive.write_bytes(data)
+        with zipfile.ZipFile(archive) as zipped:
+            for item, name in [("wintun/bin/amd64/wintun.dll", "wintun.dll"),
+                               ("wintun/LICENSE.txt", "Wintun-LICENSE.txt")]:
+                (PAYLOAD / name).write_bytes(zipped.read(item))
+        shutil.copy2(MESH / "packaging/windows-network.ps1", PAYLOAD)
+
+
+def mac_package(version):
+    with tempfile.TemporaryDirectory(dir=WORK) as temp:
+        staging = Path(temp)
+        payload = staging / "payload"
+        helpers = payload / "Library/PrivilegedHelperTools/CrossDeskMesh"
+        daemons = payload / "Library/LaunchDaemons"
+        scripts = staging / "scripts"
+        for d in (helpers, daemons, scripts):
+            d.mkdir(parents=True)
+        for name in ("tailscale", "tailscaled", "Tailscale-LICENSE.txt"):
+            shutil.copy2(PAYLOAD / name, helpers / name)
+        shutil.copyfile(MESH / "packaging/mac-launch.plist", daemons / "local.crossdesk.mesh.plist")
+        shutil.copy2(MESH / "packaging/mac-postinstall", scripts / "postinstall")
+        (scripts / "postinstall").chmod(0o755)
+        run("pkgbuild", "--root", payload, "--scripts", scripts, "--ownership", "recommended",
+            "--identifier", "local.crossdesk.mesh.network", "--version", version, staging / "network.pkg")
+        env = dict(os.environ, CROSSDESK_MESH_NETWORK_PKG=str(staging / "network.pkg"))
+        run("bash", DESK / "apps/desktop/scripts/macos/pkg_arm64.sh", version, cwd=DESK, env=env)
+        shutil.copy2(DESK / f"crossdesk-macos-arm64-{version}.pkg", DIST / "CrossDeskMesh-macOS-arm64.pkg")
+
+
+def build():
+    host = platform.system()
+    windows = host == "Windows"
+    if (windows and platform.machine().lower() not in ("amd64", "x86_64")) or (
+        not windows and (host, platform.machine()) != ("Darwin", "arm64")):
+        raise RuntimeError("Use an Apple Silicon Mac or an x64 Windows build machine.")
+    for exe in ("git", "go", "xmake"):
+        if not shutil.which(exe):
+            raise RuntimeError(f"Missing build tool: {exe}")
+    version = subprocess.check_output(
+        [sys.executable, DESK / "scripts/version.py", "show", "desktop", "--field", "version"],
+        text=True, cwd=DESK).strip()
+    WORK.mkdir(parents=True, exist_ok=True)
+    DIST.mkdir(exist_ok=True)
+    run("git", "submodule", "update", "--init", "--recursive", cwd=DESK)
+    checkout_tailscale()
+    network_payload(windows)
+    flags = ["--USE_CUDA=false", "--CROSSDESK_VERSION=" + version]
+    if not windows:
+        flags.append("--target_minver=14.0")
+    run("xmake", "f", "-y", *flags, cwd=DESK)
+    run("xmake", "b", "-vy", "crossdesk", cwd=DESK)
+    if windows:
+        scripts = DESK / "apps/desktop/scripts/windows"
+        run("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scripts / "pkg_x64.ps1", version, "-Mesh", cwd=DESK)
+        shutil.copy2(scripts / f"crossdesk-win-x64-{version}.exe", DIST / "CrossDeskMesh-Windows-x64.exe")
+    else:
+        mac_package(version)
+
+
+if __name__ == "__main__":
+    try:
+        build()
+    except (OSError, subprocess.CalledProcessError, RuntimeError) as error:
+        sys.exit(str(error))

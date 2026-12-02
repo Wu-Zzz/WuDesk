@@ -202,6 +202,11 @@ cat > build_pkg_temp/Distribution <<EOF
 </installer-gui-script>
 EOF
 
+if [[ -n "${CROSSDESK_MESH_NETWORK_PKG:-}" ]]; then
+    cp "${CROSSDESK_MESH_NETWORK_PKG}" build_pkg_temp/mesh-network.pkg
+    python3 "${PROJECT_ROOT}/mesh/packaging/add_network_choice.py" build_pkg_temp/Distribution "${APP_VERSION}"
+fi
+
 productbuild \
   ${PRODUCT_SIGN_ARGS[@]+"${PRODUCT_SIGN_ARGS[@]}"} \
   --distribution build_pkg_temp/Distribution \

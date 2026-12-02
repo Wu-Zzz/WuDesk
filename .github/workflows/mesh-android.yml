@@ -1,0 +1,69 @@
+name: Mesh Android APK
+on:
+  push:
+    branches: [mesh]
+  pull_request:
+    branches: [mesh]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: tailscale/tailscale-android
+          ref: 896ea738d12b732767a3054ea31bddc2488e9636
+          path: upstream/tailscale
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: upstream/tailscale/go.mod
+          cache-dependency-path: upstream/tailscale/go.sum
+      - name: Integrate CrossDesk client and peer selection
+        run: |
+          release=$(jq -er '.tag' mesh/android/native-release.json)
+          curl -fLsS --retry 3 -o upstream/native.apk "https://github.com/kunkundi/crossdesk/releases/download/${release}/crossdesk-android-arm64-${release}.apk"
+          python3 mesh/android/prepare.py upstream/tailscale . upstream/native.apk
+      - name: Install Android SDK
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'ndk;23.1.7779620'
+      - name: Compile Tailscale ARM64
+        working-directory: upstream/tailscale
+        run: make libtailscale version GOMOBILE_TARGET=android/arm64
+      - name: Assemble combined APK
+        working-directory: upstream/tailscale/android
+        run: ./gradlew --no-daemon assembleDebug
+      - name: Verify signature, manifest and native libraries
+        run: |
+          mkdir -p dist
+          apk=dist/CrossDeskMesh-Android-arm64.apk
+          cp upstream/tailscale/android/build/outputs/apk/debug/*.apk "$apk"
+          bin="$ANDROID_HOME/build-tools/36.0.0"
+          "$bin/apksigner" verify --verbose "$apk"
+          "$bin/aapt" dump badging "$apk" > /tmp/badging
+          grep -F "package: name='io.github.wuzzz.crossdeskmesh'" /tmp/badging
+          grep '^launchable-activity:' /tmp/badging
+          "$bin/aapt" dump xmltree "$apk" AndroidManifest.xml > /tmp/components
+          grep -F 'android.permission.BIND_VPN_SERVICE' /tmp/components
+          grep -F 'cn.crossdesk.mobile.MainActivity' /tmp/components
+          unzip -Z1 "$apk" > /tmp/apk-files
+          grep -Fx 'lib/arm64-v8a/libgojni.so' /tmp/apk-files
+          unzip -Z1 upstream/native.apk | sed -n '/^lib\/arm64-v8a\/.*\.so$/p' > /tmp/native-libs
+          while read -r lib; do grep -Fx "$lib" /tmp/apk-files; done < /tmp/native-libs
+          cd dist && sha256sum *.apk > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CrossDeskMesh-Android-arm64
+          path: dist/
+          if-no-files-found: error

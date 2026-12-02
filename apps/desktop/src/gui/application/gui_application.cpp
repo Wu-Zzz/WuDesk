@@ -39,6 +39,7 @@
 #include <vector>
 
 #include "crossdesk_ui.h"
+#include "mesh_view.h"
 #include "fa_solid_900.h"
 #include "features/about/about_catalog.h"
 #include "features/feedback/diagnostic_export.h"
@@ -1229,6 +1230,7 @@ struct GuiApplication::SlintUi {
   int gallery_native_titlebar_attempts = 0;
   int localized_language = -1;
   LoginLaunchTrayPolicy login_launch_tray;
+  mesh::Client mesh_client;
   slint::Timer video_timer;
 #if defined(__APPLE__)
   MacVideoFrameScheduler video_scheduler;
@@ -1847,6 +1849,8 @@ void GuiApplication::ResetSettingsUi(bool gallery_window) {
 
 void GuiApplication::BindMainCallbacks(bool gallery_window) {
   auto* main = ui_->Window(gallery_window).operator->();
+  const auto mesh_cli = mesh::cli_path();
+  main->set_mesh_available(!mesh_cli.empty() && SDL_GetPathInfo(mesh_cli.c_str(), nullptr));
   main->on_gallery_pointer([this, main](slint::PointerEventButton button,
                                  slint::PointerEventKind kind, float x,
                                  float y) {
@@ -1863,6 +1867,8 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     if (!ui_->gallery_control_id.empty() && !ui_->gallery_transition.Active())
       SendKeyInput(std::string(text), pressed, ctrl, alt, shift, meta);
   });
+  main->on_mesh_refresh([this] { ui_->mesh_client.next = {}; });
+  main->on_mesh_login([this] { ui_->mesh_client.sign_in(); });
   main->on_open_gallery([this] { ShowGalleryWindow(); });
   main->on_connection_mode_changed([this, main](bool lan_mode) {
     const auto mode = lan_mode ? ConfigCenter::CONNECTION_MODE::DIRECT_IP
@@ -2801,6 +2807,7 @@ void GuiApplication::Tick() {
     if (ShutdownDrained()) slint::quit_event_loop();
     return;
   }
+  mesh::refresh(ui_->mesh_client, *ui_->main.operator->());
   PollDiagnosticExport();
 #ifdef _WIN32
   PollReceiveFolderDialog();

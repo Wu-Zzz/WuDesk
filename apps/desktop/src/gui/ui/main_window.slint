@@ -401,7 +401,15 @@ component PasswordInput inherits FlatSurface {
     }
 }
 
+import { MeshPanel, MeshPeer } from "mesh_panel.slint";
 export component MainWindow inherits Window {
+    in property <bool> mesh-available;
+    in-out property <bool> mesh-panel-open;
+    in property <string> mesh-status: "正在读取组网状态…";
+    in property <bool> mesh-can-login;
+    in property <[MeshPeer]> mesh-peers;
+    callback mesh-refresh();
+    callback mesh-login();
     title: root.window-title;
     out property <string> window-title: root.gallery-mode ? "CrossDesk " + GalleryStrings.texts[54] : "CrossDesk";
     icon: @image-url("../../../resources/linux/crossdesk_256x256.png");
@@ -1850,6 +1858,11 @@ export component MainWindow inherits Window {
                 x: local-card.width + 16px; y: 0px; width: local-card.width; height: parent.height;
                 Text { x: 16px; y: 14px; width: parent.width - 32px; height: 24px; overflow: elide; text: UiStrings.remote-desktop; font-size: 16px; font-weight: 600; color: WorkbenchStyle.text; }
                 Text { x: 16px; y: 38px; width: parent.width - 32px; height: 18px; text: root.lan-mode ? GalleryStrings.texts[235] : GalleryStrings.texts[84]; font-size: 11px; color: WorkbenchStyle.muted; overflow: elide; }
+                if root.mesh-available: WorkbenchButton {
+                    x: parent.width - self.width - 16px; y: 57px; width: 112px; height: 29px;
+                    text: "Tailscale 设备"; enabled: root.ip-direct-enabled && !root.connection-pending && !root.lan-connecting;
+                    clicked => { root.mesh-panel-open = true; root.mesh-refresh(); }
+                }
                 Text { x: 16px; y: 68px; height: 18px; text: root.lan-mode ? GalleryStrings.texts[234] : UiStrings.remote-id; font-size: 12px; color: WorkbenchStyle.muted; }
                 FlatSurface {
                     x: 16px; y: 90px; width: parent.width - 32px; height: 40px;
@@ -4366,4 +4379,16 @@ export component MainWindow inherits Window {
         }
     }
 
+    if root.mesh-panel-open: MeshPanel {
+        width: parent.width; height: parent.height;
+        status: root.mesh-status; peers: root.mesh-peers; can-login: root.mesh-can-login;
+        close => { root.mesh-panel-open = false; }
+        login => { root.mesh-login(); }
+        connect-peer(ip) => {
+            root.mesh-panel-open = false;
+            root.select-connection-mode(true);
+            root.remote-id-input = ip;
+            root.request-lan-connection(ip, "", false);
+        }
+    }
 }

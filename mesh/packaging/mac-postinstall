@@ -1,0 +1,20 @@
+#!/bin/sh
+set -eu
+# launchd and the administrative CLI must run against the booted system.
+[ "${3:-/}" = "/" ] || { echo "Install on the current startup disk." >&2; exit 1; }
+bin=/Library/PrivilegedHelperTools/CrossDeskMesh
+job=local.crossdesk.mesh
+plist=/Library/LaunchDaemons/$job.plist
+if launchctl print "system/$job" >/dev/null 2>&1; then
+    launchctl bootout "system/$job"
+fi
+install -d -m 0700 -o root -g wheel /var/db/crossdesk-mesh
+launchctl bootstrap system "$plist"
+user=$(stat -f '%Su' /dev/console)
+case "$user" in root|loginwindow|_mbsetupuser|'') exit 0 ;; esac
+for n in $(seq 1 20); do
+    if "$bin/tailscale" --socket=/var/run/crossdesk-mesh.sock set --operator="$user"; then exit 0; fi
+    sleep 1
+done
+echo "Network service started, but setting the console user as operator failed." >&2
+exit 1

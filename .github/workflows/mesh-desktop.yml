@@ -1,0 +1,106 @@
+name: Mesh desktop installers
+on:
+  push:
+    branches: [mesh]
+    paths-ignore: ["**/*.md", "mesh/android/**", "apps/android/**", ".github/workflows/mesh-android.yml"]
+  pull_request:
+    branches: [mesh]
+    paths-ignore: ["**/*.md", "mesh/android/**", "apps/android/**", ".github/workflows/mesh-android.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    name: ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macOS-arm64
+            os: macos-26
+          - platform: Windows-x64
+            os: windows-2022
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 210
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - uses: xmake-io/github-action-setup-xmake@v1
+        with:
+          xmake-version: '3.1.1'
+      - name: Set up macOS build tools
+        if: runner.os == 'macOS'
+        run: |
+          if test -d /Applications/Xcode_26.6.app; then sudo xcode-select -s /Applications/Xcode_26.6.app; fi
+          xcodebuild -version
+      - name: Set up Windows packager
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install nsis --no-progress -y
+          "${env:ProgramFiles(x86)}\NSIS" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - name: Build two components and package
+        run: python mesh/build.py
+      - uses: actions/upload-artifact@v6
+        with:
+          name: CrossDeskMesh-${{ matrix.platform }}
+          path: dist/*
+          if-no-files-found: error
+  install:
+    name: Install on clean ${{ matrix.platform }} runner
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-26
+            platform: macOS-arm64
+          - os: windows-2022
+            platform: Windows-x64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: CrossDeskMesh-${{ matrix.platform }}
+          path: bundle
+      - name: Install on clean macOS runner
+        if: runner.os == 'macOS'
+        run: |
+          sudo installer -pkg bundle/CrossDeskMesh-macOS-arm64.pkg -target /
+          test -x /Applications/CrossDesk.app/Contents/MacOS/CrossDesk
+          sudo launchctl print system/local.crossdesk.mesh
+          bin=/Library/PrivilegedHelperTools/CrossDeskMesh/tailscale
+          for i in {1..20}; do
+            if "$bin" --socket=/var/run/crossdesk-mesh.sock status --json > "$RUNNER_TEMP/mesh.json"; then break; fi
+            sleep 1
+          done
+          python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); print(s["BackendState"]); assert s["BackendState"] in ("NeedsLogin","Stopped","Running")' "$RUNNER_TEMP/mesh.json"
+          open -a /Applications/CrossDesk.app
+          sleep 5
+          pgrep -x CrossDesk
+      - name: Install on clean Windows runner
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $pkg = Resolve-Path bundle/CrossDeskMesh-Windows-x64.exe
+          $p = Start-Process -FilePath $pkg -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Installer exited $($p.ExitCode)" }
+          $appPaths = @("${env:ProgramFiles(x86)}\CrossDesk", "$env:ProgramFiles\CrossDesk")
+          $app = $appPaths | Where-Object { Test-Path "$_\mesh-cli.exe" } | Select-Object -First 1
+          if (!$app) { throw "Bundled CLI missing" }
+          if ((Get-Service Tailscale).Status -ne 'Running') { throw "Network service not running" }
+          $st = $null
+          foreach ($n in 1..20) {
+            $raw = & "$app\mesh-cli.exe" status --json
+            if ($LASTEXITCODE -eq 0) { $st = $raw | ConvertFrom-Json; break }
+            Start-Sleep 1
+          }
+          if (!$st -or $st.BackendState -notin @('Stopped','NeedsLogin','Running')) { throw "Network service unavailable" }
+          Write-Host "Network state: $($st.BackendState)"
+          if (!(Test-Path "$app\CrossDesk.exe")) { throw "CrossDesk executable missing" }

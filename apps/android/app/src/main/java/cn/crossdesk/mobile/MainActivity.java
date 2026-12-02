@@ -134,6 +134,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
 
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
+        L10n.initialize(getApplication());
         getSystemService(InputManager.class).registerInputDeviceListener(inputDevices, null);
         getSystemService(android.net.ConnectivityManager.class).registerDefaultNetworkCallback(signalingNetwork);
         ui=new MobileUi(this);history=new RecentConnections(this);remoteOrientation=new RemoteOrientation(this);
@@ -1217,7 +1218,22 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     @Override protected void onResume(){super.onResume();verifySignaling();privacyChanged();if(!isInPictureInPictureMode())enteredPictureInPicture=false;setPictureInPictureUi(isInPictureInPictureMode());updatePictureInPicture();if(ready&&!canUsePictureInPicture())prepareBackgroundSession(true);if(backgroundSession!=null)requestBackgroundNotifications();}
     // onStart marks a new visit; focus/resume callbacks must not reopen a refused notice.
     @Override protected void onPause(){releaseKeys();if(controls!=null)controls.cancelMouseInput();if(video!=null)video.releaseMouse();super.onPause();}
-    @Override protected void onStart(){super.onStart();foreground=true;restoreBackgroundSession();appUpdates.setEnabled(preferences.getBoolean("networkConsent",false));if(!preferences.getBoolean("networkConsent",false))consent(this::renderSignaling);ensureSignaling();showConnectionMessage();}
+    @Override protected void onStart() {
+        super.onStart();
+        foreground = true;
+        restoreBackgroundSession();
+        boolean consented = preferences.getBoolean("networkConsent", false);
+        appUpdates.setEnabled(consented);
+        String peer = getIntent().getStringExtra("mesh_peer");
+        if ("io.github.wuzzz.crossdeskmesh".equals(getPackageName()) && peer != null) {
+            getIntent().removeExtra("mesh_peer");
+            promptConnection(peer);
+        } else if (!consented) {
+            consent(this::renderSignaling);
+        }
+        ensureSignaling();
+        showConnectionMessage();
+    }
     @Override protected void onStop(){dismissPrivacyUnlockDialog();if(controls!=null)controls.closeKeyboard();foreground=false;appUpdates.setEnabled(false);if(privacyDialog!=null)privacyDialog.dismiss();pageHost.finish();
         if(connectionDialog!=null)connectionDialog.dismiss();
         // Closing native PiP is an explicit end, not a request for invisible
