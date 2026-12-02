@@ -23,6 +23,7 @@ public:
     Command(const Command&) = delete;
     Command& operator=(const Command&) = delete;
     ~Command() { stop(); }
+    const std::string& output() const { return bytes_; }
     bool active() const { return child_ != nullptr; }
     bool start(bool login) {
         if (child_) return false;
@@ -89,9 +90,13 @@ public:
     Command status, login;
     std::vector<Peer> displayed;
     std::chrono::steady_clock::time_point next{};
+    std::string pending_url;
+    bool browser_failed = false;
     bool open_browser = false;
     bool login_failed = false;
     void sign_in() {
+        pending_url.clear();
+        browser_failed = false;
         login_failed = false;
         open_browser = login.active() || login.start(true);
         login_failed = !open_browser;

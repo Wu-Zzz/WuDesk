@@ -24,9 +24,19 @@ void refresh(Client& client, Window& view) {
         view.set_mesh_status("无法读取内置组网服务，请检查服务是否正在运行。");
         view.set_mesh_can_login(false);
     };
-    if (auto result = client.login.poll(); result && result->code != 0) {
+    auto open_login = [&](const std::string& url) {
+        if (!client.open_browser || url.empty()) return;
+        client.open_browser = false;
+        client.pending_url = url;
+        client.browser_failed = !SDL_OpenURL(url.c_str());
+    };
+    auto login_result = client.login.poll();
+    if (client.open_browser)
+        open_login(login_output_url(login_result ? login_result->output : client.login.output()));
+    if (login_result && login_result->code != 0) {
         client.open_browser = false;
         client.login_failed = true;
+        client.pending_url.clear();
     }
     if (auto result = client.status.poll()) {
         try {
@@ -35,6 +45,7 @@ void refresh(Client& client, Window& view) {
             replace_peers(st.peers);
             const bool needs_login = st.state == "NeedsLogin" || st.state == "Stopped";
             view.set_mesh_can_login(needs_login && !client.login.active());
+            if (!needs_login) client.pending_url.clear();
             if (st.state == "Running") {
                 client.open_browser = false;
                 client.login_failed = false;
@@ -42,19 +53,23 @@ void refresh(Client& client, Window& view) {
             } else if (st.state == "NeedsMachineAuth") {
                 view.set_mesh_status("请在 Tailscale 管理台批准此设备。");
             } else if (needs_login) {
-                view.set_mesh_status(client.login_failed ? "连接失败，请确认当前用户有权操作组网服务，然后重试。" :
-                    client.login.active() ? "请在浏览器完成登录，完成后会自动刷新。" : "登录后可查看在线设备。");
+                open_login(st.auth_url);
+                const char* message = "登录后可查看在线设备。";
+                if (client.login_failed)
+                    message = "连接失败，请确认当前用户有权操作组网服务，然后重试。";
+                else if (client.browser_failed && !client.pending_url.empty())
+                    message = "浏览器未打开，请复制登录链接到浏览器。";
+                else if (!client.pending_url.empty())
+                    message = "请在浏览器完成登录，也可以复制登录链接。";
+                else if (client.login.active())
+                    message = "正在向 Tailscale 获取登录链接…";
+                view.set_mesh_status(message);
             } else {
                 view.set_mesh_status(slint::SharedString(("组网状态：" + st.state).c_str()));
             }
-            if (client.open_browser && !st.auth_url.empty()) {
-                client.open_browser = false;
-                if (!SDL_OpenURL(st.auth_url.c_str())) {
-                    view.set_mesh_status("无法打开默认浏览器，请关闭窗口后重试。");
-                }
-            }
         } catch (const std::exception&) { unavailable(); }
     }
+    view.set_mesh_has_login_url(!client.pending_url.empty());
     if (view.get_mesh_panel_open() && !client.status.active() && now >= client.next) {
         client.next = now + (client.login.active() ? seconds(1) : seconds(4));
         if (!client.status.start(false)) unavailable();

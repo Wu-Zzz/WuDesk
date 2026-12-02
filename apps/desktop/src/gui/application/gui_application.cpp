@@ -1868,6 +1868,10 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
       SendKeyInput(std::string(text), pressed, ctrl, alt, shift, meta);
   });
   main->on_mesh_refresh([this] { ui_->mesh_client.next = {}; });
+  main->on_mesh_copy_login([this] {
+    const auto& url = ui_->mesh_client.pending_url;
+    if (!url.empty()) SDL_SetClipboardText(url.c_str());
+  });
   main->on_mesh_login([this] { ui_->mesh_client.sign_in(); });
   main->on_open_gallery([this] { ShowGalleryWindow(); });
   main->on_connection_mode_changed([this, main](bool lan_mode) {

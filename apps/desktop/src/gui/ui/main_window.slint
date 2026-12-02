@@ -409,6 +409,8 @@ export component MainWindow inherits Window {
     in property <bool> mesh-can-login;
     in property <[MeshPeer]> mesh-peers;
     callback mesh-refresh();
+    in property <bool> mesh-has-login-url;
+    callback mesh-copy-login();
     callback mesh-login();
     title: root.window-title;
     out property <string> window-title: root.gallery-mode ? "CrossDesk " + GalleryStrings.texts[54] : "CrossDesk";
@@ -4383,6 +4385,8 @@ export component MainWindow inherits Window {
         width: parent.width; height: parent.height;
         status: root.mesh-status; peers: root.mesh-peers; can-login: root.mesh-can-login;
         close => { root.mesh-panel-open = false; }
+        has-login-url: root.mesh-has-login-url;
+        copy-login => { root.mesh-copy-login(); }
         login => { root.mesh-login(); }
         connect-peer(ip) => {
             root.mesh-panel-open = false;

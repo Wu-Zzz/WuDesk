@@ -35,6 +35,19 @@ inline bool login_url(std::string_view url) {
     return url.substr(0, origin.size()) == origin &&
            url.find_first_of(" \r\n\t\\") == url.npos;
 }
+// up --json prints a complete JSON object followed by a newline before waiting
+// for browser authentication. Its final status is a separate JSON document.
+inline std::string login_output_url(const std::string& output) {
+    auto end = output.find("}\n");
+    if (end == std::string::npos) end = output.find("}\r\n");
+    if (end == std::string::npos) return {};
+    auto obj = nlohmann::json::parse(output.begin(), output.begin() + end + 1, nullptr, false);
+    if (!obj.is_object()) return {};
+    auto url = obj.find("AuthURL");
+    if (url == obj.end() || !url->is_string()) return {};
+    const auto& value = url->get_ref<const std::string&>();
+    return login_url(value) ? value : std::string{};
+}
 inline Status parse(const std::string& bytes) {
     auto data = nlohmann::json::parse(bytes);
     Status out{data.at("BackendState").get<std::string>(), {}, {}};

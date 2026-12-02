@@ -14,6 +14,10 @@ int main() {
     st = parse(R"({"BackendState":"NeedsLogin","AuthURL":"https://login.tailscale.com/a/example","Peer":null})");
     assert(!st.auth_url.empty() && st.peers.empty());
     assert(parse(R"({"BackendState":"Stopped","Peer":null})").peers.empty());
+    const std::string first = "{\n\t\"AuthURL\": \"https://login.tailscale.com/a/example\"\n}\n";
+    assert(login_output_url(first.substr(0, first.size()-2)).empty());
+    assert(login_output_url(first + "{\"BackendState\":\"Running\"}\n") == "https://login.tailscale.com/a/example");
+    assert(login_output_url("{\"AuthURL\":\"https://example.com\"}\n").empty());
     bool malformed = false;
     try { parse("truncated"); } catch (const nlohmann::json::exception&) { malformed = true; }
     assert(malformed);
