@@ -1,0 +1,39 @@
+name: Verify Mac login in the browser
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Desktop build containing the Mac installer
+        required: true
+      runner:
+        description: Apple Silicon test image
+        type: choice
+        options: [macos-15, macos-26]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  login:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v6
+        with:
+          name: CrossDeskMesh-macOS-arm64
+          path: bundle
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: Install integrated app
+        run: |
+          test "$(uname -m)" = arm64
+          sudo installer -pkg bundle/CrossDeskMesh-macOS-arm64.pkg -target /
+      - name: Click login and verify browser destination
+        working-directory: mesh/tests/macos-login
+        run: |
+          command -v xcodegen || brew install xcodegen
+          xcodegen generate
+          xcodebuild test -project MeshLoginTest.xcodeproj -scheme MeshLoginTest \
+            -destination 'platform=macOS,arch=arm64' -parallel-testing-enabled NO

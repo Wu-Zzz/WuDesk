@@ -1,0 +1,21 @@
+name: MeshLoginTest
+settings:
+  base:
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+    CODE_SIGN_IDENTITY: "-"
+    CODE_SIGN_STYLE: Manual
+    GENERATE_INFOPLIST_FILE: YES
+targets:
+  LoginUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources: [LoginTests.swift]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: local.crossdesk.mesh.LoginUITests
+schemes:
+  MeshLoginTest:
+    build:
+      targets:
+        LoginUITests: [test]
+    test:
+      targets: [LoginUITests]
