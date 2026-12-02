@@ -1,5 +1,6 @@
 {
   "version": "1.7.8-2",
+  "androidVersionCode": 1070802,
   "releaseName": "CrossDesk Mesh 1.7.8-2",
   "downloads": {
     "android-arm64": { "version": "1.7.8-2" }

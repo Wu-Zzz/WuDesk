@@ -49,16 +49,17 @@ jobs:
         run: make libtailscale version GOMOBILE_TARGET=android/arm64
       - name: Assemble combined APK
         working-directory: upstream/tailscale/android
-        run: ./gradlew --no-daemon assembleDebug
-      - name: Verify signature, manifest and native libraries
+        run: ./gradlew --no-daemon assembleRelease
+      - name: Verify release manifest and native libraries
         run: |
           mkdir -p dist
-          apk=dist/CrossDeskMesh-Android-arm64.apk
-          cp upstream/tailscale/android/build/outputs/apk/debug/*.apk "$apk"
+          apk=dist/CrossDeskMesh-Android-arm64-unsigned.apk
+          cp upstream/tailscale/android/build/outputs/apk/release/*-unsigned.apk "$apk"
           bin="$ANDROID_HOME/build-tools/36.0.0"
-          "$bin/apksigner" verify --verbose "$apk"
+          "$bin/zipalign" -c -P 16 4 "$apk"
           "$bin/aapt" dump badging "$apk" > /tmp/badging
           grep -F "package: name='io.github.wuzzz.crossdeskmesh'" /tmp/badging
+          if grep -q "^application-debuggable" /tmp/badging; then exit 1; fi
           grep '^launchable-activity:' /tmp/badging
           "$bin/aapt" dump xmltree "$apk" AndroidManifest.xml > /tmp/components
           grep -F 'android.permission.BIND_VPN_SERVICE' /tmp/components
@@ -70,6 +71,6 @@ jobs:
           cd dist && sha256sum *.apk > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: CrossDeskMesh-Android-arm64
+          name: CrossDeskMesh-Android-arm64-unsigned
           path: dist/
           if-no-files-found: error

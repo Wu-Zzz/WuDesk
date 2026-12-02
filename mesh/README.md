@@ -4,7 +4,7 @@
 
 ## 安装和连接
 
-在 [桌面构建](https://github.com/Wu-Zzz/crossdesk/actions/workflows/mesh-desktop.yml) 或 [安卓构建](https://github.com/Wu-Zzz/crossdesk/actions/workflows/mesh-android.yml) 里选择 `mesh` 分支上成功的运行，下载对应平台的 artifact 并解压。安卓产物为调试签名的测试 APK。
+在 [桌面构建](https://github.com/Wu-Zzz/crossdesk/actions/workflows/mesh-desktop.yml) 或 [安卓构建](https://github.com/Wu-Zzz/crossdesk/actions/workflows/mesh-android.yml) 里选择 `mesh` 分支上成功的运行，下载对应平台的 artifact 并解压。安卓 CI 产出待签名的 Release APK。安装请使用本仓库正式 Release 中以固定密钥签名的 APK。
 
 桌面端启用 CrossDesk 的 IP 直连，打开「Tailscale 设备」并登录。两端登录同一 tailnet 后，选择在线的被控电脑，确认设备指纹并输入这台电脑的 CrossDesk 直连密码。Android 在 Tailscale 设备详情里点「远程桌面」。被控端需运行 CrossDesk 并开放直连，默认端口为 52888。
 

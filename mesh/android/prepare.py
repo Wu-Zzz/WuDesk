@@ -20,7 +20,8 @@ def replace(path, before, after):
 
 
 def integrate(ts, crossdesk, apk):
-    version = json.loads(Path(__file__).resolve().parents[1].joinpath("version.json").read_text())["version"]
+    release = json.loads(Path(__file__).resolve().parents[1].joinpath("version.json").read_text())
+    version = release["version"]
     with ZipFile(apk) as bundle:
         revision = json.loads(bundle.read("assets/SourceMetadata.json"))["revision"]
         head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=crossdesk, text=True).strip()
@@ -66,6 +67,10 @@ def integrate(ts, crossdesk, apk):
     gradle = root / "build.gradle.kts"
     replace(gradle, "  alias(libs.plugins.android.application)", "  alias(libs.plugins.android.application)\n  alias(libs.plugins.android.library) apply false")
     replace(gradle, "    minSdk = 26", '    applicationId = "io.github.wuzzz.crossdeskmesh"\n    ndk { abiFilters += "arm64-v8a" }\n    minSdk = 26')
+    replace(gradle, "versionCode = computeVersionCode()", f'versionCode = {int(release["androidVersionCode"])}')
+    with (root / "proguard-rules.pro").open("a") as rules:
+        # CrossDesk JNI looks up Java methods and classes by their original names.
+        rules.write("\n-keep class cn.crossdesk.mobile.** { *; }\n")
     replace(gradle, 'versionName = getVersionProperty("VERSION_LONG")', f'versionName = "{version}"')
     replace(gradle, "  // Android dependencies.", '  implementation(project(":crossdesk"))\n  // Android dependencies.')
     manifest = root / "src/main/AndroidManifest.xml"
