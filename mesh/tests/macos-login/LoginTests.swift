@@ -13,7 +13,7 @@ final class LoginTests: XCTestCase {
         }
         // Hosted VMs may not have the Neural Engine required by Vision OCR.
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
-        let image = app.screenshot().image
+        let image = XCUIScreen.main.screenshot().image
         guard let data = image.tiffRepresentation,
               let bitmap = NSBitmapImageRep(data: data),
               let png = bitmap.representation(using: .png, properties: [:]) else { return false }
@@ -39,11 +39,18 @@ final class LoginTests: XCTestCase {
             let (text, region) = lines[key] ?? ("", CGRect.null)
             lines[key] = (text + String(f[11]).lowercased(), region.union(box))
         }
+        // Log only known UI landmarks; the screen can contain connection credentials.
+        let landmarks = ["tailscale", "crossdesk", "desktop", "privacy", "permission", "later", "continue", "allow", "login", "update"]
+        let visible = landmarks.filter { name in lines.values.contains { $0.0.contains(name) } }
+        print("UI landmarks: \(visible), screen \(bitmap.pixelsWide)x\(bitmap.pixelsHigh)")
         for (_, (text, box)) in lines {
             let label = text.replacingOccurrences(of: " ", with: "")
             guard markers.contains(where: { label == $0 || ($0.contains("tailscale") && label.contains($0)) }) else { continue }
-            app.coordinate(withNormalizedOffset: CGVector(dx: box.midX / CGFloat(bitmap.pixelsWide),
-                                                         dy: box.midY / CGFloat(bitmap.pixelsHigh))).click()
+            let screen = CGDisplayBounds(CGMainDisplayID())
+            let point = CGPoint(x: screen.minX + box.midX * screen.width / CGFloat(bitmap.pixelsWide),
+                                y: screen.minY + box.midY * screen.height / CGFloat(bitmap.pixelsHigh))
+            CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
+            CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
             return true
         }
         return false
