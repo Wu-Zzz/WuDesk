@@ -4,10 +4,20 @@ import XCTest
 
 final class LoginTests: XCTestCase {
     private func clickText(_ markers: [String], in app: XCUIApplication) throws -> Bool {
+        for button in app.buttons.allElementsBoundByIndex {
+            let label = button.label.lowercased().replacingOccurrences(of: " ", with: "")
+            if markers.contains(label) && button.isHittable {
+                button.click()
+                return true
+            }
+        }
         let image = app.screenshot().image
         var rect = CGRect(origin: .zero, size: image.size)
         let cg = try XCTUnwrap(image.cgImage(forProposedRect: &rect, context: nil, hints: nil))
         let request = VNRecognizeTextRequest()
+        // The newer OCR revision requires a Neural Engine unavailable in hosted VMs.
+        request.revision = VNRecognizeTextRequestRevision2
+        request.usesCPUOnly = true
         request.recognitionLanguages = ["zh-Hans", "en-US"]
         try VNImageRequestHandler(cgImage: cg).perform([request])
         for word in request.results ?? [] {
