@@ -114,7 +114,7 @@ rule("crossdesk.about_resources")
         local data = json.encode({components = components, revision = revision:sub(1, 12),
             releaseNotes = json.decode(read("apps/desktop/resources/release-notes.json")),
             sourceURL = source,
-            buildURL = repository .. "/blob/" .. (revision ~= "" and revision or "main") .. "/docs/BUILD_EN.md"},
+            buildURL = repository .. "/blob/" .. (revision ~= "" and revision or "mesh") .. "/mesh/README.md"},
             {pure = true, orderkeys = true})
         -- A byte array avoids MSVC's limit on individual/concatenated string literals.
         local bytes = {}
