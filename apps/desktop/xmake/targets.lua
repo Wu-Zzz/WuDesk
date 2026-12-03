@@ -897,7 +897,7 @@ function setup_targets()
                 import("core.project.depend")
                 local desktop = path.join(os.projectdir(), "apps/desktop")
                 local script = path.join(desktop, "scripts/macos/bundle_microphone.sh")
-                local package = path.join(target:targetdir(), "CrossDeskMicrophone.pkg")
+                local package = path.join(target:targetdir(), "WuDeskMicrophone.pkg")
                 depend.on_changed(function()
                     os.vrunv("bash", {script, package})
                 end, {dependfile = target:dependfile(package), changed = not os.isfile(package),

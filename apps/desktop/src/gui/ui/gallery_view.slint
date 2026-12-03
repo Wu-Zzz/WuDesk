@@ -934,7 +934,7 @@ export component GalleryView inherits Rectangle {
             ip-label := Text { visible: root.adding-ip; x: 18px; y: 56px; height: 30px; text: GalleryStrings.texts[234]; vertical-alignment: center; font-size: 12px; }
             device-id := RoundedLineEdit {
                 x: add-dialog.field-x; y: 56px; width: add-dialog.field-width; height: 30px;
-                placeholder-text: root.adding-ip ? "home.example.net:52888" : GalleryStrings.texts[192];
+                placeholder-text: root.adding-ip ? "home.example.net:52889" : GalleryStrings.texts[192];
                 input-type: root.adding-ip ? InputType.text : InputType.number;
                 accepted => { password.focus(); }
             }

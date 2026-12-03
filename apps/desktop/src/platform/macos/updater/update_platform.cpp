@@ -31,7 +31,7 @@ fs::path ExecutablePath() {
   return fs::canonical(buffer.data());
 }
 bool SupportedInstallation(const fs::path& application) {
-  return application == fs::path("/Applications/CrossDesk.app/Contents/MacOS/CrossDesk") &&
+  return application == fs::path("/Applications/WuDesk.app/Contents/MacOS/WuDesk") &&
          fs::is_regular_file(HelperPath(application));
 }
 int RunElevated(const fs::path& executable, const fs::path& job) {
@@ -55,7 +55,7 @@ void WaitForApplicationExit(const fs::path& application) {
         if (fs::path(path) == application) running = true;
       } else {
         char name[1024]{};
-        if (proc_name(pids[i], name, sizeof(name)) > 0 && std::string(name) == "CrossDesk")
+        if (proc_name(pids[i], name, sizeof(name)) > 0 && std::string(name) == "WuDesk")
           running = true;
       }
     }
@@ -70,6 +70,6 @@ void InstallPackage(const fs::path& package, const fs::path&) {
 }
 std::vector<std::string> RestartArguments() { return {}; }
 void Restart(const fs::path&, const std::vector<std::string>&) {
-  Launch("/usr/bin/open", {"/Applications/CrossDesk.app"});
+  Launch("/usr/bin/open", {"/Applications/WuDesk.app"});
 }
 }  // namespace crossdesk::updater

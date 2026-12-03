@@ -23,13 +23,13 @@ namespace crossdesk {
 namespace {
 using nlohmann::json;
 constexpr const char* kMigrationFile =
-    "/Library/Application Support/CrossDesk/permission-migration.json";
+    "/Library/Application Support/WuDesk/permission-migration.json";
 
 bool IsDeveloperIdProcess() {
   SecCodeRef code = nullptr;
   SecRequirementRef requirement = nullptr;
   const auto compiled = SecRequirementCreateWithString(
-      CFSTR("anchor apple generic and identifier \"cn.crossdesk.app\" and "
+      CFSTR("anchor apple generic and identifier \"io.github.wu-zzz.wudesk\" and "
             "certificate 1[field.1.2.840.113635.100.6.2.6] exists and "
             "certificate leaf[field.1.2.840.113635.100.6.1.13] exists"),
       kSecCSDefaultFlags, &requirement);
@@ -42,9 +42,7 @@ bool IsDeveloperIdProcess() {
 }
 
 bool KnownBundleId(const std::string& value) {
-  return value == "cn.crossdesk.app" || value == "cn.crossdesk.CrossDesk" ||
-         value == "com.crossdesk.app" || value == "com.crossdesk.CrossDesk" ||
-         value == "com.kunkundi.crossdesk" || value == "com.kunkundi.CrossDesk";
+  return value == "io.github.wu-zzz.wudesk";
 }
 
 bool PermissionGranted(const std::string& service) {
@@ -99,7 +97,7 @@ MacPermissionMigrationResult Migrate(bool retry) {
     throw std::runtime_error("Run CrossDesk as the logged-in user to migrate permissions");
   }
 
-  platform::SingleInstanceGuard guard("CrossDeskPermissionMigration");
+  platform::SingleInstanceGuard guard("WuDeskPermissionMigration");
   std::string lock_error;
   if (guard.TryAcquire(platform::InstanceRole::kClient, lock_error) !=
       platform::InstanceResult::kAcquired) {
@@ -110,7 +108,7 @@ MacPermissionMigrationResult Migrate(bool retry) {
       appropriateForURL:nil create:YES error:nullptr];
   if (!support) throw std::runtime_error("Cannot find the user's application support directory");
   const std::filesystem::path directory =
-      std::filesystem::path(support.fileSystemRepresentation) / "CrossDesk" / "PermissionMigration";
+      std::filesystem::path(support.fileSystemRepresentation) / "WuDesk" / "PermissionMigration";
   private_file::EnsureDirectory(directory, true);
   const auto state_file = directory / "progress.json";
   json state = {{"schema", 1}, {"migration_id", generation}, {"services", json::object()}};

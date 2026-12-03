@@ -76,7 +76,7 @@ def mac_package(version):
             "--identifier", "local.crossdesk.mesh.network", "--version", version, staging / "network.pkg")
         env = dict(os.environ, CROSSDESK_MESH_NETWORK_PKG=str(staging / "network.pkg"))
         run("bash", DESK / "apps/desktop/scripts/macos/pkg_arm64.sh", version, cwd=DESK, env=env)
-        shutil.copy2(DESK / f"crossdesk-macos-arm64-{version}.pkg", DIST / "CrossDeskMesh-macOS-arm64.pkg")
+        shutil.copy2(DESK / f"crossdesk-macos-arm64-{version}.pkg", DIST / "WuDesk-macOS-arm64.pkg")
 
 
 def build():
@@ -102,7 +102,7 @@ def build():
     if windows:
         scripts = DESK / "apps/desktop/scripts/windows"
         run("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scripts / "pkg_x64.ps1", version, "-Mesh", cwd=DESK)
-        shutil.copy2(scripts / f"crossdesk-win-x64-{version}.exe", DIST / "CrossDeskMesh-Windows-x64.exe")
+        shutil.copy2(scripts / f"crossdesk-win-x64-{version}.exe", DIST / "WuDesk-Windows-x64.exe")
     else:
         mac_package(version)
 

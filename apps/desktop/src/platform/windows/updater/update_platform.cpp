@@ -48,13 +48,13 @@ std::wstring Normalized(const fs::path& path) {
 }
 
 std::wstring LockName(const fs::path& app) {
-  return L"Global\\CrossDeskUpdate-" + Wide(Sha256(fs::path(Normalized(app)).u8string()));
+  return L"Global\\WuDeskUpdate-" + Wide(Sha256(fs::path(Normalized(app)).u8string()));
 }
 
 void StopService() {
   SC_HANDLE manager = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
   if (!manager) throw std::runtime_error("Cannot query CrossDesk service");
-  SC_HANDLE service = OpenServiceW(manager, L"CrossDeskService", SERVICE_STOP | SERVICE_QUERY_STATUS);
+  SC_HANDLE service = OpenServiceW(manager, L"WuDeskService", SERVICE_STOP | SERVICE_QUERY_STATUS);
   const DWORD error = GetLastError();
   CloseServiceHandle(manager);
   if (!service) {
@@ -108,10 +108,10 @@ bool SupportedInstallation(const fs::path& application) {
   wchar_t directory[32768];
   DWORD bytes = sizeof(directory);
   if (RegGetValueW(HKEY_LOCAL_MACHINE,
-      L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\CrossDesk",
+      L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\WuDesk",
       L"InstallLocation", RRF_RT_REG_SZ | RRF_SUBKEY_WOW6432KEY, nullptr,
       directory, &bytes) != ERROR_SUCCESS) return false;
-  return Normalized(fs::path(directory) / L"CrossDesk.exe") == Normalized(application) &&
+  return Normalized(fs::path(directory) / L"WuDesk.exe") == Normalized(application) &&
          fs::is_regular_file(HelperPath(application));
 }
 
@@ -269,7 +269,7 @@ void RestoreServices() {
   if (!service_was_running) return;
   SC_HANDLE manager = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
   if (!manager) return;
-  SC_HANDLE service = OpenServiceW(manager, L"CrossDeskService", SERVICE_START);
+  SC_HANDLE service = OpenServiceW(manager, L"WuDeskService", SERVICE_START);
   if (service) { StartServiceW(service, 0, nullptr); CloseServiceHandle(service); }
   CloseServiceHandle(manager);
 }

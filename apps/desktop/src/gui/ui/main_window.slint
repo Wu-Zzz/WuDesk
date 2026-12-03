@@ -2,7 +2,6 @@ import { SurfaceSeparator, FlatSurface, UiSurface } from "ui_surface.slint";
 import { TrustedDevicesDialog, TrustedDeviceEntry, TrustStrings } from "trusted_devices.slint";
 import { ControllerEntry, ServerPanel, ServerStrings } from "server_window.slint";
 import { LanStrings } from "lan_strings.slint";
-import { SpecialSponsorStrip, SponsorDirectory } from "sponsor_strip.slint";
 import { AboutPanel, AboutPage, AboutComponent, AboutStrings, AboutNavigationRow, AboutNavigationGroup, AboutRowSeparator } from "about_panel.slint";
 import { FeedbackPanel, FeedbackStrings } from "feedback_panel.slint";
 import { UiRadius } from "ui_radius.slint";
@@ -50,7 +49,6 @@ export enum HostPresence { unused, checking, offline, online }
 export enum AutostartStatus { checking, enabled, disabled, unsupported, failed }
 enum CopyFeedback { idle, success, failed }
 enum CopyTarget { address, password }
-enum SponsorPlatform { afdian, kofi, github }
 
 component ModeSwitch inherits WorkbenchButton {
     in property <bool> checked;
@@ -242,48 +240,6 @@ export global UiStrings {
 }
 
 // Keep sponsor labels, order, and sizing consistent across dialogs.
-component SponsorshipSection inherits VerticalLayout {
-    in property <bool> show-title: true;
-    callback open-afdian;
-    callback open-kofi;
-    callback open-github;
-    vertical-stretch: 0;
-    spacing: 10px;
-    if root.show-title: Text {
-        text: UiStrings.sponsorship-title;
-        color: WorkbenchStyle.text; font-size: 12px; font-weight: 600;
-        wrap: word-wrap;
-    }
-    HorizontalLayout {
-        spacing: 8px;
-        for platform in (GalleryStrings.language == 0
-            ? [SponsorPlatform.afdian, SponsorPlatform.kofi, SponsorPlatform.github]
-            : [SponsorPlatform.kofi, SponsorPlatform.github, SponsorPlatform.afdian]): Rectangle {
-            // Size to the label, icon, and padding, then share extra row space.
-            min-width: sponsor-label-metrics.preferred-width + 56px;
-            preferred-width: self.min-width;
-            horizontal-stretch: 1;
-            height: 32px;
-            SettingsButton {
-                width: parent.width; height: parent.height;
-                icon: platform == SponsorPlatform.afdian ? @image-url("icons/sponsors/afdian.png")
-                    : platform == SponsorPlatform.kofi ? @image-url("icons/sponsors/kofi.png")
-                    : @image-url("icons/sponsors/github.svg");
-                text: platform == SponsorPlatform.afdian ? UiStrings.sponsor-via-afdian
-                    : platform == SponsorPlatform.kofi ? "Ko-fi" : "GitHub Sponsors";
-                sponsor-label-metrics := Text {
-                    visible: false; text: parent.text; font-size: 12px;
-                }
-                clicked => {
-                    if platform == SponsorPlatform.afdian { root.open-afdian(); }
-                    else if platform == SponsorPlatform.kofi { root.open-kofi(); }
-                    else { root.open-github(); }
-                }
-            }
-        }
-    }
-}
-
 // Prompt copy in modal dialogs sits slightly low in the legacy ImGui layout.
 // Offset only the rendered text so input fields and action buttons keep their
 // established geometry.
@@ -465,7 +421,7 @@ export component MainWindow inherits Window {
     callback mesh-copy-login();
     callback mesh-login();
     title: root.window-title;
-    out property <string> window-title: root.gallery-mode ? "CrossDesk " + GalleryStrings.texts[54] : "CrossDesk";
+    out property <string> window-title: root.gallery-mode ? "WuDesk " + GalleryStrings.texts[54] : "WuDesk";
     icon: @image-url("../../../resources/linux/crossdesk_256x256.png");
     preferred-width: root.minimum-window-width;
     preferred-height: root.minimum-window-height;
@@ -696,13 +652,13 @@ export component MainWindow inherits Window {
     in-out property <bool> lan-listen-all: true;
     in-out property <string> lan-listener-ip;
     in-out property <bool> lan-listener-ipv6;
-    in-out property <string> lan-listener-port: "52888";
+    in-out property <string> lan-listener-port: "52889";
     out property <string> lan-listener-address: root.lan-listener-ip == "" ? "" : (root.lan-listener-ipv6 ? "[" + root.lan-listener-ip + "]" : root.lan-listener-ip) + ":" + root.lan-listener-port;
     in-out property <[string]> lan-interfaces;
     in-out property <[string]> lan-interface-labels: root.lan-interfaces;
     in-out property <int> lan-interface-index: 0;
     in-out property <int> lan-interface-draft-index: 0;
-    in-out property <string> lan-local-port: "52888";
+    in-out property <string> lan-local-port: "52889";
     in-out property <bool> lan-port-editing;
     in-out property <bool> lan-port-dirty;
     in-out property <string> lan-endpoint-error;
@@ -741,7 +697,7 @@ export component MainWindow inherits Window {
         }
     }
     in-out property <string> lan-remote-address;
-    in-out property <string> lan-remote-port: "52888";
+    in-out property <string> lan-remote-port: "52889";
     in-out property <bool> lan-password-pending;
     in-out property <bool> lan-connecting;
     in-out property <int> lan-retry-after;
@@ -1582,33 +1538,6 @@ export component MainWindow inherits Window {
             z: 8;
             clicked => { root.gallery-action("release", ""); root.menu-open = !root.menu-open; }
         }
-        if !root.gallery-mode && root.announcement-unread > 0: FlatSurface {
-            x: menu-button.x + menu-button.width - self.width + 4px;
-            y: menu-button.y - 1px;
-            width: max(16px, unread-badge-label.preferred-width + 8px);
-            height: 16px;
-            border-radius: 8px;
-            outline-color: UiSurface.edge;
-            background: #d92d20;
-            z: 9;
-            accessible-role: button;
-            accessible-label: MessageStrings.messages + " · " + MessageStrings.unread + " " + root.announcement-unread;
-            accessible-action-default => { root.menu-open = !root.menu-open; }
-            unread-badge-label := Text {
-                text: root.announcement-unread-label;
-                color: white;
-                font-size: 10px;
-                font-weight: 600;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-                accessible-role: none;
-            }
-            TouchArea {
-                mouse-cursor: pointer;
-                clicked => { root.gallery-action("release", ""); root.menu-open = !root.menu-open; }
-            }
-        }
-
         Rectangle {
             y: 0px; height: parent.height - 28px; visible: !root.gallery-mode;
         // Two balanced cards keep identity and connection actions distinct.
@@ -1893,7 +1822,7 @@ export component MainWindow inherits Window {
                     animate outline-color { duration: 120ms; }
                     if root.remote-id-input == "": Text {
                         x: 12px; width: parent.width - 24px; height: parent.height;
-                        text: root.lan-mode ? "home.example.net:52888" : GalleryStrings.texts[86];
+                        text: root.lan-mode ? "home.example.net:52889" : GalleryStrings.texts[86];
                         font-size: 13px; color: ControlStyle.input-placeholder; vertical-alignment: center;
                     }
                     remote-id-editor := TextInput {
@@ -2568,9 +2497,7 @@ export component MainWindow inherits Window {
     if !root.gallery-mode && root.menu-open: FlatSurface {
         x: menu-button.x + menu-button.width - self.width;
         y: menu-button.y + menu-button.height + 6px;
-        width: max(128px, max(menu-feedback-label.preferred-width, menu-settings-label.preferred-width,
-                   menu-about-label.preferred-width, menu-messages-label.preferred-width
-                   + (root.announcement-unread > 0 ? menu-message-badge.width + 8px : 0px)) + 28px);
+        width: max(128px, max(menu-settings-label.preferred-width, menu-about-label.preferred-width) + 28px);
         height: application-menu-content.preferred-height;
         background: WorkbenchStyle.surface;
         outline-color: UiSurface.edge;
@@ -2611,55 +2538,6 @@ export component MainWindow inherits Window {
                     outline-color: UiSurface.separator;
                 }
             }
-            menu-messages := Rectangle {
-                height: 30px;
-                background: messages-touch.pressed ? WorkbenchStyle.pressed-surface
-                          : messages-touch.has-hover ? WorkbenchStyle.hover-surface : transparent;
-                border-radius: UiRadius.control;
-                animate background { duration: 120ms; }
-                accessible-role: button;
-                accessible-label: MessageStrings.messages + (root.announcement-unread > 0 ? " · " + MessageStrings.unread + " " + root.announcement-unread : "");
-                accessible-action-default => { messages-touch.clicked(); }
-                menu-messages-label := Text {
-                    x: 8px;
-                    height: parent.height;
-                    text: MessageStrings.messages;
-                    color: WorkbenchStyle.text; font-size: 12px;
-                    vertical-alignment: center;
-                    accessible-role: none;
-                }
-                menu-message-badge := Rectangle {
-                    visible: root.announcement-unread > 0;
-                    x: parent.width - self.width - 7px;
-                    y: (parent.height - self.height) / 2;
-                    width: max(18px, menu-message-count.preferred-width + 10px);
-                    height: 18px;
-                    border-radius: 9px;
-                    background: #fee4e2;
-                    accessible-role: none;
-                    menu-message-count := Text {
-                        text: root.announcement-unread-label;
-                        font-size: 10px; font-weight: 600; color: #b42318;
-                        horizontal-alignment: center; vertical-alignment: center;
-                        accessible-role: none;
-                    }
-                }
-                messages-touch := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => {
-                        root.menu-open = false;
-                        root.messages-open = true;
-                        root.refresh-announcements();
-                    }
-                }
-            }
-            Rectangle {
-                height: 7px;
-                SurfaceSeparator {
-                    x: 8px; y: 3px; width: parent.width - 16px; height: 1px;
-                    outline-color: UiSurface.separator;
-                }
-            }
             menu-about := Rectangle {
                 height: 30px;
                 background: about-touch.pressed ? WorkbenchStyle.pressed-surface
@@ -2684,34 +2562,7 @@ export component MainWindow inherits Window {
                     clicked => { root.menu-open = false; root.about-open = true; }
                 }
             }
-            Rectangle {
-                height: 7px;
-                SurfaceSeparator {
-                    x: 8px; y: 3px; width: parent.width - 16px; height: 1px;
-                    outline-color: UiSurface.separator;
-                }
-            }
-            Rectangle {
-                height: 30px;
-                background: feedback-touch.pressed ? WorkbenchStyle.pressed-surface
-                          : feedback-touch.has-hover ? WorkbenchStyle.hover-surface : transparent;
-                border-radius: UiRadius.control;
-                animate background { duration: 120ms; }
-                accessible-role: button;
-                accessible-label: FeedbackStrings.title;
-                accessible-action-default => { feedback-touch.clicked(); }
-                menu-feedback-label := Text {
-                    x: 8px; height: parent.height;
-                    text: FeedbackStrings.title;
-                    color: WorkbenchStyle.text; font-size: 12px;
-                    vertical-alignment: center;
-                    accessible-role: none;
-                }
-                feedback-touch := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => { root.menu-open = false; root.feedback-open = true; }
-                }
-            }
+
         }
     }
 
@@ -3753,7 +3604,7 @@ export component MainWindow inherits Window {
             width: min(480px, parent.width - 40px);
             height: min(416px, parent.height - 32px);
             title: UiStrings.release-notes;
-            header-status: "CrossDesk " + root.current-version;
+            header-status: "WuDesk " + root.current-version;
             close-label: MessageStrings.close;
             close => { root.dismiss-release-welcome(); }
             VerticalLayout {
@@ -3792,15 +3643,6 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
-                }
-                if SponsorDirectory.special.length > 0: SpecialSponsorStrip {
-                    active: root.window-active;
-                    open-link(url) => { root.open-about-link(url); }
-                }
-                SponsorshipSection {
-                    open-afdian => { root.open-afdian-sponsor(); }
-                    open-kofi => { root.open-kofi-sponsor(); }
-                    open-github => { root.open-github-sponsor(); }
                 }
                 HorizontalLayout {
                     alignment: end;
@@ -3880,7 +3722,7 @@ export component MainWindow inherits Window {
                                 image-fit: contain;
                             }
                             Text {
-                                text: "CrossDesk"; font-size: 16px; font-weight: 600;
+                                text: "WuDesk"; font-size: 16px; font-weight: 600;
                                 color: WorkbenchStyle.text; vertical-alignment: center;
                             }
                             Text {
@@ -3927,15 +3769,6 @@ export component MainWindow inherits Window {
                                 }
                             }
                         }
-                    }
-                    if SponsorDirectory.special.length > 0: SpecialSponsorStrip {
-                        active: root.window-active;
-                        open-link(url) => { root.open-about-link(url); }
-                    }
-                    SponsorshipSection {
-                        open-afdian => { root.open-afdian-sponsor(); }
-                        open-kofi => { root.open-kofi-sponsor(); }
-                        open-github => { root.open-github-sponsor(); }
                     }
                     VerticalLayout {
                         spacing: 5px;
@@ -4044,7 +3877,7 @@ export component MainWindow inherits Window {
                             accessible-label: update-website-label.text;
                             accessible-action-default => { root.open-website(); }
                             update-website-label := Text {
-                                text: UiStrings.access-website + "https://crossdesk.cn";
+                                text: UiStrings.access-website + "github.com/Wu-Zzz/crossdesk";
                                 color: website-touch.has-hover ? #254cc0 : WorkbenchStyle.accent;
                                 font-size: 13px;
                                 vertical-alignment: center;
@@ -4103,12 +3936,6 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
-                }
-
-                SponsorshipSection {
-                    open-afdian => { root.open-afdian-sponsor(); }
-                    open-kofi => { root.open-kofi-sponsor(); }
-                    open-github => { root.open-github-sponsor(); }
                 }
 
                 VerticalLayout {

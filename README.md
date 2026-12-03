@@ -1,18 +1,20 @@
-# CrossDesk Mesh
+# WuDesk
 
-CrossDesk Mesh 把 CrossDesk 远程桌面和 Tailscale 组网装在同一个客户端里。桌面端可以从 Tailscale 设备列表选择电脑发起远控，Android 可以从设备详情进入远程桌面。
+WuDesk 把 CrossDesk 远程桌面和 Tailscale 组网装在同一个客户端里。桌面端可以从 Tailscale 设备列表选择电脑发起远控，Android 可以从设备详情进入远程桌面。
+
+WuDesk 开发版使用独立的桌面安装标识，默认直连端口为 `52889`。与原版 CrossDesk（默认 `52888`）互连时，可在「通过 IP 添加」指定对方端口。已发布的 1.7.8-2 仍使用旧桌面安装身份。
 
 **[下载最新正式版](https://github.com/Wu-Zzz/crossdesk/releases/latest)** · [查看所有版本和测试包](https://github.com/Wu-Zzz/crossdesk/releases) · [构建与维护说明](mesh/README.md)
 
 | 设备 | 安装包 | 用途 |
 | --- | --- | --- |
-| Apple Silicon Mac | `CrossDeskMesh-macOS-arm64.pkg` | 控制端或被控端 |
-| Windows x64 | `CrossDeskMesh-Windows-x64.exe` | 控制端或被控端 |
-| Android ARM64 | `CrossDeskMesh-Android-arm64.apk` | 控制端 |
+| Apple Silicon Mac | `WuDesk-macOS-arm64.pkg` | 控制端或被控端 |
+| Windows x64 | `WuDesk-Windows-x64.exe` | 控制端或被控端 |
+| Android ARM64 | `WuDesk-Android-arm64.apk` | 控制端 |
 
 ## 第一次连接
 
-1. 在被控电脑上启动 CrossDesk，开启 **IP 直连**，记下直连端口和密码。默认端口为 `52888`。
+1. 在被控电脑上启动 CrossDesk，开启 **IP 直连**，记下直连端口和密码。默认端口为 `52889`。
 2. 在两端登录同一 Tailscale 网络。桌面端打开 **Tailscale 设备**；安卓端在设备详情里点 **远程桌面**。首次连接时核对设备指纹，输入被控端的 CrossDesk 直连密码。
 3. 如果两台电脑上独立安装的 Tailscale 已经互通，直接选 **通过 IP 添加**，输入对方的 Tailscale IP 和直连端口即可。Mac 上整合版的账号状态与官方 Tailscale 客户端分开保存；Windows 安装器会复用已有的 Tailscale 服务。
 

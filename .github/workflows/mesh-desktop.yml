@@ -58,7 +58,7 @@ jobs:
         run: python mesh/build.py
       - uses: actions/upload-artifact@v6
         with:
-          name: CrossDeskMesh-${{ matrix.platform }}
+          name: WuDesk-${{ matrix.platform }}
           path: dist/*
           if-no-files-found: error
   install:
@@ -73,13 +73,22 @@ jobs:
     steps:
       - uses: actions/download-artifact@v6
         with:
-          name: CrossDeskMesh-${{ matrix.platform }}
+          name: WuDesk-${{ matrix.platform }}
           path: bundle
       - name: Install on clean macOS runner
         if: runner.os == 'macOS'
         run: |
-          sudo installer -pkg bundle/CrossDeskMesh-macOS-arm64.pkg -target /
-          test -x /Applications/CrossDesk.app/Contents/MacOS/CrossDesk
+          upstream=crossdesk-macos-arm64-v1.7.8-1-20261201.pkg
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$upstream" "https://github.com/kunkundi/crossdesk/releases/download/v1.7.8-1-20261201/$upstream"
+          echo "284314fadefab148e21373066e610ea422b78df69984ab1dbba02ea521946da2  $RUNNER_TEMP/$upstream" | shasum -a 256 -c -
+          sudo installer -pkg "$RUNNER_TEMP/$upstream" -target /
+          original=/Applications/CrossDesk.app/Contents/MacOS/CrossDesk
+          shasum -a 256 "$original" > "$RUNNER_TEMP/original.sha256"
+          sudo installer -pkg bundle/WuDesk-macOS-arm64.pkg -target /
+          shasum -a 256 -c "$RUNNER_TEMP/original.sha256"
+          test "$(plutil -extract CFBundleIdentifier raw /Applications/WuDesk.app/Contents/Info.plist)" = io.github.wu-zzz.wudesk
+          open -a /Applications/CrossDesk.app
+          test -x /Applications/WuDesk.app/Contents/MacOS/WuDesk
           sudo launchctl print system/local.crossdesk.mesh
           bin=/Library/PrivilegedHelperTools/CrossDeskMesh/tailscale
           for i in {1..20}; do
@@ -87,19 +96,28 @@ jobs:
             sleep 1
           done
           python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); print(s["BackendState"]); assert s["BackendState"] in ("NeedsLogin","Stopped","Running")' "$RUNNER_TEMP/mesh.json"
-          open -a /Applications/CrossDesk.app
+          open -a /Applications/WuDesk.app
           sleep 5
+          pgrep -x WuDesk
           pgrep -x CrossDesk
       - name: Install on clean Windows runner
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $pkg = Resolve-Path bundle/CrossDeskMesh-Windows-x64.exe
+          $up = Join-Path $env:RUNNER_TEMP 'official.exe'
+          curl.exe -fsSL --retry 3 -o $up 'https://github.com/kunkundi/crossdesk/releases/download/v1.7.8-1-20261201/crossdesk-win-x64-v1.7.8-1-20261201.exe'
+          if ((Get-FileHash $up).Hash -ne '6e3961ec08285e50a514906102b2ab2d2e43547aafece85001b2f2a43a78f643') { throw 'Official installer checksum mismatch' }
+          if ((Start-Process $up '/S' -Wait -PassThru).ExitCode) { throw 'Official installation failed' }
+          $official = (Get-CimInstance Win32_Service -Filter "Name='CrossDeskService'").PathName
+          if (!$official) { throw 'Original service missing' }
+          $pkg = Resolve-Path bundle/WuDesk-Windows-x64.exe
           $p = Start-Process -FilePath $pkg -ArgumentList '/S' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Installer exited $($p.ExitCode)" }
-          $appPaths = @("${env:ProgramFiles(x86)}\CrossDesk", "$env:ProgramFiles\CrossDesk")
+          $appPaths = @("${env:ProgramFiles(x86)}\WuDesk", "$env:ProgramFiles\WuDesk")
           $app = $appPaths | Where-Object { Test-Path "$_\mesh-cli.exe" } | Select-Object -First 1
           if (!$app) { throw "Bundled CLI missing" }
+          if ((Get-CimInstance Win32_Service -Filter "Name='CrossDeskService'").PathName -ne $official) { throw 'Original service replaced' }
+          if ((Get-CimInstance Win32_Service -Filter "Name='WuDeskService'").PathName -notlike "*WuDesk*") { throw 'Separate service missing' }
           if ((Get-Service Tailscale).Status -ne 'Running') { throw "Network service not running" }
           $st = $null
           foreach ($n in 1..20) {
@@ -109,4 +127,4 @@ jobs:
           }
           if (!$st -or $st.BackendState -notin @('Stopped','NeedsLogin','Running')) { throw "Network service unavailable" }
           Write-Host "Network state: $($st.BackendState)"
-          if (!(Test-Path "$app\CrossDesk.exe")) { throw "CrossDesk executable missing" }
+          if (!(Test-Path "$app\WuDesk.exe")) { throw "CrossDesk executable missing" }

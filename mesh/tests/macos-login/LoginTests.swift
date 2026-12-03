@@ -58,7 +58,7 @@ final class LoginTests: XCTestCase {
 
     func testLoginButtonOpensDefaultBrowser() throws {
         continueAfterFailure = false
-        let app = XCUIApplication(bundleIdentifier: "cn.crossdesk.app")
+        let app = XCUIApplication(bundleIdentifier: "io.github.wu-zzz.wudesk")
         let target = try XCTUnwrap(URL(string: "https://login.tailscale.com"))
         let defaultBrowser = try XCTUnwrap(NSWorkspace.shared.urlForApplication(toOpen: target))
         let browserID = try XCTUnwrap(Bundle(url: defaultBrowser)?.bundleIdentifier)

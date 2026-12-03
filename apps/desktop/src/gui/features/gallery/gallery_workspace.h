@@ -70,7 +70,7 @@ struct Workspace {
                        [](unsigned char c) { return c >= '0' && c <= '9'; });
   }
   std::string RegisterLanEndpoint(const std::string &input) {
-    const auto [address, port] = lan::ParseEndpoint(input, 52888);
+    const auto [address, port] = lan::ParseEndpoint(input, 52889);
     auto id = Thumbnail::LanRecordId(address, port);
     lan_endpoints[id] = lan::FormatEndpoint(address, port);
     return id;

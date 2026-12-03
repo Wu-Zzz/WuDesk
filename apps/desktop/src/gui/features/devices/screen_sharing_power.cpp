@@ -23,7 +23,7 @@ namespace crossdesk {
 #if defined(__linux__) && !defined(__OHOS__)
 namespace {
 
-constexpr const char* kApplication = "CrossDesk";
+constexpr const char* kApplication = "WuDesk";
 constexpr const char* kReason = "Sharing the desktop with a remote controller";
 constexpr int kDbusTimeoutMs = 1000;
 

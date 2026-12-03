@@ -74,7 +74,7 @@ def integrate(ts, crossdesk, apk):
     replace(gradle, 'versionName = getVersionProperty("VERSION_LONG")', f'versionName = "{version}"')
     replace(gradle, "  // Android dependencies.", '  implementation(project(":crossdesk"))\n  // Android dependencies.')
     manifest = root / "src/main/AndroidManifest.xml"
-    manifest.write_text(manifest.read_text().replace('android:label="Tailscale"', 'android:label="CrossDesk Mesh"').replace('android:label="@string/app_name"', 'android:label="CrossDesk Mesh"'))
+    manifest.write_text(manifest.read_text().replace('android:label="Tailscale"', 'android:label="WuDesk"').replace('android:label="@string/app_name"', 'android:label="WuDesk"'))
 
     shortcuts = root / "src/main/res/xml/shortcuts.xml"
     shortcuts.write_text(shortcuts.read_text().replace('android:targetPackage="com.tailscale.ipn"', 'android:targetPackage="io.github.wuzzz.crossdeskmesh"'))
@@ -91,7 +91,7 @@ def integrate(ts, crossdesk, apk):
           androidx.compose.material3.Button(
               onClick = {
                 val intent = android.content.Intent(context, cn.crossdesk.mobile.MainActivity::class.java)
-                intent.putExtra("mesh_peer", "$meshIP:52888")
+                intent.putExtra("mesh_peer", "$meshIP:52889")
                 context.startActivity(intent)
               },
               modifier = Modifier.padding(16.dp),

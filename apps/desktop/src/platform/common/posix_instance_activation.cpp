@@ -19,7 +19,7 @@
 namespace crossdesk::platform {
 namespace {
 
-constexpr std::string_view kRequest = "CrossDesk.Activate.v1";
+constexpr std::string_view kRequest = "WuDesk.Activate.v1";
 constexpr std::size_t kMaxActivationToken = 4096;
 
 #if defined(__linux__)
@@ -31,7 +31,7 @@ std::string Environment(const char* name) {
 
 std::string ActivationDirectory() {
   // Match the single-instance guard's user scope, independent of TMPDIR/HOME.
-  return "/tmp/crossdesk-activation-" + std::to_string(geteuid());
+  return "/tmp/wudesk-activation-" + std::to_string(geteuid());
 }
 
 bool PrivateDirectory(bool create, std::string& error) {

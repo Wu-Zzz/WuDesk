@@ -9,7 +9,7 @@ if [[ $# -lt 3 ]]; then
     exit 0
 fi
 
-APP_BUNDLE="${3%/}${2%/}/CrossDesk.app"
+APP_BUNDLE="${3%/}${2%/}/WuDesk.app"
 if [[ ! -d "$APP_BUNDLE" ]]; then
     exit 0
 fi
@@ -17,7 +17,7 @@ fi
 BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' \
     "$APP_BUNDLE/Contents/Info.plist" 2>/dev/null || true)"
 case "$BUNDLE_ID" in
-    cn.crossdesk.app|cn.crossdesk.CrossDesk|com.crossdesk.app|com.crossdesk.CrossDesk|com.kunkundi.crossdesk|com.kunkundi.CrossDesk)
+    io.github.wu-zzz.wudesk)
         ;;
     *) exit 0 ;;
 esac
@@ -32,7 +32,7 @@ elif [[ "$SIGNATURE" != *": code object is not signed at all" ]]; then
     exit 0
 fi
 
-STATE_DIR="${3%/}/Library/Application Support/CrossDesk"
+STATE_DIR="${3%/}/Library/Application Support/WuDesk"
 if [[ "$EUID" -ne 0 || -L "$STATE_DIR" ]]; then
     echo "Could not safely record the CrossDesk permission migration." >&2
     exit 0
@@ -51,7 +51,7 @@ if /usr/bin/plutil -create xml1 "$TEMP_FILE" &&
    /usr/bin/plutil -insert schema -integer 1 "$TEMP_FILE" &&
    /usr/bin/plutil -insert migration_id -string "$MIGRATION_ID" "$TEMP_FILE" &&
    /usr/bin/plutil -insert legacy_bundle_id -string "$BUNDLE_ID" "$TEMP_FILE" &&
-   /usr/bin/plutil -insert app_path -string "${2%/}/CrossDesk.app" "$TEMP_FILE" &&
+   /usr/bin/plutil -insert app_path -string "${2%/}/WuDesk.app" "$TEMP_FILE" &&
    /usr/bin/plutil -convert json "$TEMP_FILE" &&
    /bin/chmod 644 "$TEMP_FILE" &&
    /bin/mv -f "$TEMP_FILE" "$STATE_DIR/permission-migration.json"; then

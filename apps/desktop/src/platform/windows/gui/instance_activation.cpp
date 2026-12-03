@@ -9,8 +9,8 @@
 namespace crossdesk::platform {
 namespace {
 
-constexpr wchar_t kWindowClass[] = L"CrossDesk.InstanceActivationWindow";
-constexpr wchar_t kActivationMessage[] = L"CrossDesk.ActivateMainWindow.v1";
+constexpr wchar_t kWindowClass[] = L"WuDesk.InstanceActivationWindow";
+constexpr wchar_t kActivationMessage[] = L"WuDesk.ActivateMainWindow.v1";
 constexpr ULONGLONG kStartupWaitMs = 5000;
 
 std::wstring ActivationWindowName(const std::string& application,

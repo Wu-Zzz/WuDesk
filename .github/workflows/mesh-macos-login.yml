@@ -22,14 +22,14 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v6
         with:
-          name: CrossDeskMesh-macOS-arm64
+          name: WuDesk-macOS-arm64
           path: bundle
           run-id: ${{ inputs.run_id }}
           github-token: ${{ github.token }}
       - name: Install integrated app
         run: |
           test "$(uname -m)" = arm64
-          sudo installer -pkg bundle/CrossDeskMesh-macOS-arm64.pkg -target /
+          sudo installer -pkg bundle/WuDesk-macOS-arm64.pkg -target /
       - name: Click login and verify browser destination
         working-directory: mesh/tests/macos-login
         run: |
