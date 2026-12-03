@@ -79,6 +79,10 @@ def integrate(ts, crossdesk, apk):
     shortcuts = root / "src/main/res/xml/shortcuts.xml"
     shortcuts.write_text(shortcuts.read_text().replace('android:targetPackage="com.tailscale.ipn"', 'android:targetPackage="io.github.wuzzz.crossdeskmesh"'))
 
+    settings = root / "src/main/java/com/tailscale/ipn/ui/view/SettingsView.kt"
+    replace(settings, '      ListItemText(R.string.bug_report, onClick = nav.onNavigateToBugReport)\n\n      Lists.ItemDivider()\n', '')
+    replace(settings, '          R.string.about_tailscale,', '          title = "WuDesk",')
+
     screen = root / "src/main/java/com/tailscale/ipn/ui/view/PeerDetails.kt"
     replace(screen, '  ) { innerPadding ->\n    LazyColumn(', '''  ) { innerPadding ->
     val context = androidx.compose.ui.platform.LocalContext.current
