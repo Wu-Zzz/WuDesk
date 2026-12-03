@@ -2366,7 +2366,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
   main->on_open_manual_download([this] {
     const auto& latest = update_checker_->latest();
     OpenUrl(latest && !latest->download_url.empty() ? latest->download_url
-                                                   : "https://github.com/Wu-Zzz/crossdesk/releases/latest");
+                                                   : "https://github.com/Wu-Zzz/WuDesk/releases/latest");
   });
   main->on_open_download([this, main] {
 #if CROSSDESK_HAS_UPDATER
@@ -2404,7 +2404,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     const std::string link(url);
     if (link.starts_with("https://")) OpenUrl(link);
   });
-  main->on_open_website([this] { OpenUrl("https://github.com/Wu-Zzz/crossdesk"); });
+  main->on_open_website([this] { OpenUrl("https://github.com/Wu-Zzz/WuDesk"); });
   main->on_open_feedback_github([this, main] {
     if (!OpenUrl("https://github.com/kunkundi/crossdesk/issues/new/choose")) {
       main->set_feedback_succeeded(false);

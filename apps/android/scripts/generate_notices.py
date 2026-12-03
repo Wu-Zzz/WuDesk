@@ -22,7 +22,7 @@ def git(*args, cwd=ROOT):
 
 def write_pages(output, catalog, additional, revision, minirtc):
     """Small navigation catalog and separate, offline-selectable license documents."""
-    source = f'https://github.com/kunkundi/crossdesk/tree/{revision}'
+    source = f'https://github.com/Wu-Zzz/WuDesk/tree/{revision}'
     mini_source = f'https://github.com/kunkundi/minirtc/tree/{minirtc}'
     components = []
     for entry in catalog['components']:
@@ -46,7 +46,7 @@ def write_pages(output, catalog, additional, revision, minirtc):
     # Ship the actual build instructions and recipes used by this local build. The Android
     # directory may not exist at the public base commit of an unpublished checkout.
     bundled = [
-        ('构建说明', ANDROID / 'README.md'),
+        ('构建说明', ROOT / 'mesh/README.md'),
         ('原生构建配方', ANDROID / 'native/xmake.lua'),
         ('OpenSSL 构建配方', ROOT / 'deps/submodules/minirtc/thirdparty/openssl/xmake.lua'),
         ('MiniRTC 构建配方', ROOT / 'deps/submodules/minirtc/xmake.lua'),
@@ -87,7 +87,7 @@ def write_pages(output, catalog, additional, revision, minirtc):
         'schemaVersion': 1, 'revision': revision, 'tag': tag,
         'isModified': dirty,
         'sourceURL': source,
-        'buildInstructionsURL': f'https://github.com/kunkundi/crossdesk/blob/{quote(revision, safe="")}/apps/android/README.md',
+        'buildInstructionsURL': f'https://github.com/Wu-Zzz/WuDesk/blob/{quote(revision, safe="")}/mesh/README.md',
         'buildDocuments': build_documents, 'miniRTCRevision': minirtc,
     }
     (output / 'SourceMetadata.json').write_text(json.dumps(metadata, ensure_ascii=False, indent=2)+'\n', encoding='utf-8')

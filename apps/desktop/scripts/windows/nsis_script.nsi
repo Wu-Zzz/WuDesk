@@ -7,7 +7,7 @@
 !define PRODUCT_VERSION "${VERSION}"
 !define PRODUCT_VERSION_NUMERIC "${VERSION_NUMERIC}"
 !define PRODUCT_PUBLISHER "WuDesk"
-!define PRODUCT_WEB_SITE "https://github.com/Wu-Zzz/crossdesk"
+!define PRODUCT_WEB_SITE "https://github.com/Wu-Zzz/WuDesk"
 !define APP_NAME "WuDesk"
 !define UNINSTALL_REG_KEY "WuDesk"
 !define PRODUCT_SERVICE_NAME "WuDeskService"

@@ -119,14 +119,14 @@ std::optional<VersionInfo> CheckUpdate() {
   ConfigureLinuxCaCerts(&cli);
 #endif
 
-  auto res = cli.Get("/Wu-Zzz/crossdesk/releases/latest/download/mesh-version.json");
+  auto res = cli.Get("/Wu-Zzz/WuDesk/releases/latest/download/mesh-version.json");
   if (res) {
     if (res->status == 200) {
       try {
         const auto manifest = nlohmann::json::parse(res->body);
         auto info = ParseVersionInfo(manifest);
         if (info) {
-          info->download_url = "https://github.com/Wu-Zzz/crossdesk/releases/latest";
+          info->download_url = "https://github.com/Wu-Zzz/WuDesk/releases/latest";
           LOG_INFO("Fetched version.json: latest_version={}, releaseDate={}, patch={}",
                    info->version, info->release_date, info->patch);
         } else {

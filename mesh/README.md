@@ -4,7 +4,7 @@
 
 ## 安装和连接
 
-在 [桌面构建](https://github.com/Wu-Zzz/crossdesk/actions/workflows/mesh-desktop.yml) 或 [安卓构建](https://github.com/Wu-Zzz/crossdesk/actions/workflows/mesh-android.yml) 里选择 `mesh` 分支上成功的运行，下载对应平台的 artifact 并解压。安卓 CI 产出待签名的 Release APK。安装请使用本仓库正式 Release 中以固定密钥签名的 APK。
+在 [桌面构建](https://github.com/Wu-Zzz/WuDesk/actions/workflows/mesh-desktop.yml) 或 [安卓构建](https://github.com/Wu-Zzz/WuDesk/actions/workflows/mesh-android.yml) 里选择 `mesh` 分支上成功的运行，下载对应平台的 artifact 并解压。安卓 CI 产出待签名的 Release APK。安装请使用本仓库正式 Release 中以固定密钥签名的 APK。
 
 桌面端启用 CrossDesk 的 IP 直连，打开「Tailscale 设备」并登录。两端登录同一 tailnet 后，选择在线的被控电脑，确认设备指纹并输入这台电脑的 CrossDesk 直连密码。Android 在 Tailscale 设备详情里点「远程桌面」。被控端需运行 CrossDesk 并开放直连，默认端口为 52889。
 
@@ -14,10 +14,10 @@ Windows 安装器可复用已有的 Tailscale 服务。Mac 整合版使用独立
 
 本仓库 fork 自 [kunkundi/crossdesk](https://github.com/kunkundi/crossdesk)。`mcp` 分支跟随官方，`mesh` 保存整合代码。首个整合版本基于官方发布标签 `v1.7.8-1-20261201`。
 
-1. 在 fork 的 `mcp` 分支使用 **Sync fork** 更新，或运行 `gh repo sync Wu-Zzz/crossdesk -b mcp`。
+1. 在 fork 的 `mcp` 分支使用 **Sync fork** 更新，或运行 `gh repo sync Wu-Zzz/WuDesk -b mcp`。
 2. 跟进正式版时，在本地从最新 `mesh` 创建升级分支，获取官方标签并用 `git merge <官方标签>` 合并。若准备跟进整个开发分支，也可以选择 `origin/mcp`。如有冲突，在升级分支中解决。
 3. Android 原生库和 Java 客户端由同一提交构建。发布时更新 [Mesh 版本清单](version.json)，三个安装包构建通过后，将清单以 `mesh-version.json` 为文件名与安装包一起发布到本 fork 的最新正式 Release。客户端通过这个发布清单检查更新。
-4. 把升级分支推到 **Wu-Zzz/crossdesk**，在这个 fork 内创建目标分支为 `mesh` 的 PR。检查桌面打包、安装和 Android 构建结果。合并时选择 **Create a merge commit**，保留官方版本的提交历史，供下次升级使用。
+4. 把升级分支推到 **Wu-Zzz/WuDesk**，在这个 fork 内创建目标分支为 `mesh` 的 PR。检查桌面打包、安装和 Android 构建结果。合并时选择 **Create a merge commit**，保留官方版本的提交历史，供下次升级使用。
 
 桌面的 Tailscale 版本和提交号在 [构建脚本](build.py) 中，Tailscale Android 的提交号在 [安卓工作流](../.github/workflows/mesh-android.yml) 中，均可单独开升级 PR。
 
