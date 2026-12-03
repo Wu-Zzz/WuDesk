@@ -34,6 +34,10 @@ jobs:
         working-directory: mesh/tests/macos-login
         run: |
           command -v xcodegen || brew install xcodegen
+          command -v tesseract || brew install tesseract
+          mkdir -p /tmp/mesh-ocr
+          cp "$(brew --prefix)/share/tessdata/eng.traineddata" /tmp/mesh-ocr/
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/chi_sim.traineddata -o /tmp/mesh-ocr/chi_sim.traineddata
           xcodegen generate
           xcodebuild test -project MeshLoginTest.xcodeproj -scheme MeshLoginTest \
             -destination 'platform=macOS,arch=arm64' -parallel-testing-enabled NO

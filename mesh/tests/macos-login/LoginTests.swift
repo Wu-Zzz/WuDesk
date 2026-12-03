@@ -1,5 +1,5 @@
 import AppKit
-import Vision
+import Foundation
 import XCTest
 
 final class LoginTests: XCTestCase {
@@ -11,21 +11,39 @@ final class LoginTests: XCTestCase {
                 return true
             }
         }
+        // Hosted VMs may not have the Neural Engine required by Vision OCR.
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
         let image = app.screenshot().image
-        var rect = CGRect(origin: .zero, size: image.size)
-        let cg = try XCTUnwrap(image.cgImage(forProposedRect: &rect, context: nil, hints: nil))
-        let request = VNRecognizeTextRequest()
-        // The newer OCR revision requires a Neural Engine unavailable in hosted VMs.
-        request.revision = VNRecognizeTextRequestRevision2
-        request.usesCPUOnly = true
-        request.recognitionLanguages = ["zh-Hans", "en-US"]
-        try VNImageRequestHandler(cgImage: cg).perform([request])
-        for word in request.results ?? [] {
-            let text = word.topCandidates(1).first?.string.lowercased()
-                .replacingOccurrences(of: " ", with: "") ?? ""
-            guard markers.contains(text) else { continue }
-            let box = word.boundingBox
-            app.coordinate(withNormalizedOffset: CGVector(dx: box.midX, dy: 1 - box.midY)).click()
+        guard let data = image.tiffRepresentation,
+              let bitmap = NSBitmapImageRep(data: data),
+              let png = bitmap.representation(using: .png, properties: [:]) else { return false }
+        try png.write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/opt/homebrew/bin/tesseract")
+        task.arguments = [file.path, "stdout", "--tessdata-dir", "/tmp/mesh-ocr", "-l", "chi_sim+eng", "--psm", "11", "tsv"]
+        let pipe = Pipe()
+        task.standardOutput = pipe
+        task.standardError = FileHandle.nullDevice
+        try task.run()
+        let bytes = pipe.fileHandleForReading.readDataToEndOfFile()
+        task.waitUntilExit()
+        XCTAssertEqual(task.terminationStatus, 0)
+        var lines: [String: (String, CGRect)] = [:]
+        for row in String(decoding: bytes, as: UTF8.self).split(separator: "\n") {
+            let f = row.split(separator: "\t", omittingEmptySubsequences: false)
+            guard f.count == 12 && f[0] == "5", let x = Int(f[6]), let y = Int(f[7]),
+                  let w = Int(f[8]), let h = Int(f[9]) else { continue }
+            let key = f[1...4].joined(separator: "-")
+            let box = CGRect(x: x, y: y, width: w, height: h)
+            let (text, region) = lines[key] ?? ("", CGRect.null)
+            lines[key] = (text + String(f[11]).lowercased(), region.union(box))
+        }
+        for (_, (text, box)) in lines {
+            let label = text.replacingOccurrences(of: " ", with: "")
+            guard markers.contains(where: { label == $0 || ($0.contains("tailscale") && label.contains($0)) }) else { continue }
+            app.coordinate(withNormalizedOffset: CGVector(dx: box.midX / CGFloat(bitmap.pixelsWide),
+                                                         dy: box.midY / CGFloat(bitmap.pixelsHigh))).click()
             return true
         }
         return false
