@@ -8,7 +8,7 @@ on:
       runner:
         description: Apple Silicon test image
         type: choice
-        options: [macos-15, macos-26]
+        options: [macos-15, macos-26, xcode-27]
 permissions:
   actions: read
   contents: read
