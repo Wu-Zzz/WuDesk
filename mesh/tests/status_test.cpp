@@ -18,6 +18,8 @@ int main() {
     assert(login_output_url(first.substr(0, first.size()-2)).empty());
     assert(login_output_url(first + "{\"BackendState\":\"Running\"}\n") == "https://login.tailscale.com/a/example");
     assert(login_output_url("{\"AuthURL\":\"https://example.com\"}\n").empty());
+    assert(login_output_url("warning: client version differs\r\n" + first) == "https://login.tailscale.com/a/example");
+    assert(parse("warning: client version differs\n{\"BackendState\":\"Stopped\"}\r\n").state == "Stopped");
     bool malformed = false;
     try { parse("truncated"); } catch (const nlohmann::json::exception&) { malformed = true; }
     assert(malformed);

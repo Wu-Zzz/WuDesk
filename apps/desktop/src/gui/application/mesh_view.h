@@ -36,7 +36,7 @@ void refresh(Client& client, Window& view) {
     if (login_result && login_result->code != 0) {
         client.open_browser = false;
         client.login_failed = true;
-        client.pending_url.clear();
+        client.failure_message = login_failure(login_result->output);
     }
     if (auto result = client.status.poll()) {
         try {
@@ -56,7 +56,7 @@ void refresh(Client& client, Window& view) {
                 open_login(st.auth_url);
                 const char* message = "登录后可查看在线设备。";
                 if (client.login_failed)
-                    message = "连接失败，请确认当前用户有权操作组网服务，然后重试。";
+                    message = client.failure_message.empty() ? "无法启动 Tailscale 登录命令，请确认安装完整。" : client.failure_message.c_str();
                 else if (client.browser_failed && !client.pending_url.empty())
                     message = "浏览器未打开，请复制登录链接到浏览器。";
                 else if (!client.pending_url.empty())

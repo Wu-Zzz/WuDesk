@@ -35,21 +35,45 @@ inline bool login_url(std::string_view url) {
     return url.substr(0, origin.size()) == origin &&
            url.find_first_of(" \r\n\t\\") == url.npos;
 }
-// up --json prints a complete JSON object followed by a newline before waiting
-// for browser authentication. Its final status is a separate JSON document.
+// Tailscale can print a version warning before its JSON. Parse only a complete
+// object, including the first login response while the process is still running.
+inline nlohmann::json command_json(const std::string& output) {
+    size_t begin = output.find('{');
+    while (begin != std::string::npos) {
+        auto end = output.find('}', begin);
+        while (end != std::string::npos) {
+            auto value = nlohmann::json::parse(output.begin() + begin, output.begin() + end + 1, nullptr, false);
+            if (value.is_object()) return value;
+            end = output.find('}', end + 1);
+        }
+        begin = output.find('{', begin + 1);
+    }
+    return nullptr;
+}
 inline std::string login_output_url(const std::string& output) {
-    auto end = output.find("}\n");
-    if (end == std::string::npos) end = output.find("}\r\n");
-    if (end == std::string::npos) return {};
-    auto obj = nlohmann::json::parse(output.begin(), output.begin() + end + 1, nullptr, false);
+    const auto obj = command_json(output);
     if (!obj.is_object()) return {};
-    auto url = obj.find("AuthURL");
+    const auto url = obj.find("AuthURL");
     if (url == obj.end() || !url->is_string()) return {};
     const auto& value = url->get_ref<const std::string&>();
     return login_url(value) ? value : std::string{};
 }
+inline std::string login_failure(const std::string& output) {
+    if (output.find("Access is denied") != output.npos ||
+        output.find("access denied") != output.npos ||
+        output.find("permission denied") != output.npos)
+        return "组网服务拒绝访问，请检查 Tailscale 的当前用户权限。";
+    if (output.find("failed to connect") != output.npos ||
+        output.find("not running") != output.npos)
+        return "无法连接 Tailscale 服务，请修复安装或启动服务。";
+    if (output.find("non-default flags") != output.npos)
+        return "已有 Tailscale 配置与登录命令不兼容，请先在原 Tailscale 客户端完成登录。";
+    if (output.find("timeout") != output.npos)
+        return "登录等待超时，请重试，或使用已复制的登录链接。";
+    return "Tailscale 登录命令失败，请重试或使用登录链接。";
+}
 inline Status parse(const std::string& bytes) {
-    auto data = nlohmann::json::parse(bytes);
+    auto data = command_json(bytes);
     Status out{data.at("BackendState").get<std::string>(), {}, {}};
     auto url = data.value("AuthURL", std::string{});
     if (login_url(url)) out.auth_url = url;

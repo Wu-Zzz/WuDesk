@@ -89,6 +89,9 @@ def build():
         if not shutil.which(exe):
             raise RuntimeError(f"Missing build tool: {exe}")
     version = json.loads((MESH / "version.json").read_text())["version"]
+    if not windows:
+        # Apply to all CMake/Cargo dependencies as well as the application.
+        os.environ["MACOSX_DEPLOYMENT_TARGET"] = "14.0"
     WORK.mkdir(parents=True, exist_ok=True)
     DIST.mkdir(exist_ok=True)
     run("git", "submodule", "update", "--init", "--recursive", cwd=DESK)

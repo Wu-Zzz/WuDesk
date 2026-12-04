@@ -3,8 +3,12 @@
 #include <SDL3/SDL.h>
 #include <chrono>
 #include <optional>
+#ifdef _WIN32
+#include "mesh_windows_command.h"
+#endif
 
 namespace mesh {
+#ifndef _WIN32
 inline std::string cli_path() {
 #ifdef _WIN32
     const auto base = SDL_GetBasePath();
@@ -39,7 +43,7 @@ public:
         auto props = SDL_CreateProperties();
         SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, args.data());
         SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_APP);
-        SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDERR_NUMBER, SDL_PROCESS_STDIO_NULL);
+        SDL_SetBooleanProperty(props, SDL_PROP_PROCESS_CREATE_STDERR_TO_STDOUT_BOOLEAN, true);
         child_ = SDL_CreateProcessWithProperties(props);
         SDL_DestroyProperties(props);
         deadline_ = Clock::now() + std::chrono::seconds(login ? 100 : 8);
@@ -85,6 +89,8 @@ private:
     }
 };
 
+#endif
+
 class Client {
 public:
     Command status, login;
@@ -94,8 +100,10 @@ public:
     bool browser_failed = false;
     bool open_browser = false;
     bool login_failed = false;
+    std::string failure_message;
     void sign_in() {
         pending_url.clear();
+        failure_message.clear();
         browser_failed = false;
         login_failed = false;
         open_browser = login.active() || login.start(true);

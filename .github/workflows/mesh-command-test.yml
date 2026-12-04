@@ -1,0 +1,23 @@
+name: Windows login process regression
+on:
+  workflow_dispatch:
+  push:
+    branches: [fix-launch-login]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Verify hidden console, streaming URL and stderr
+        shell: cmd
+        run: |
+          cl /EHsc /std:c++17 /Iapps/desktop/src/gui/application /DMESH_FAKE_CLI mesh/tests/windows_command_test.cpp /Fe:mesh-cli.exe
+          if errorlevel 1 exit /b 1
+          cl /EHsc /std:c++17 /Iapps/desktop/src/gui/application mesh/tests/windows_command_test.cpp /Fe:command_test.exe
+          if errorlevel 1 exit /b 1
+          command_test.exe

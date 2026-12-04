@@ -55,6 +55,8 @@ jobs:
           choco install nsis --no-progress -y
           "${env:ProgramFiles(x86)}\NSIS" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
       - name: Build two components and package
+        env:
+          MACOSX_DEPLOYMENT_TARGET: '14.0'
         run: python mesh/build.py
       - uses: actions/upload-artifact@v6
         with:

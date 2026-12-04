@@ -175,3 +175,11 @@ if [[ "${CROSSDESK_MACOS_SIGN_IDENTITY:--}" != "-" ||
 fi
 
 echo "Verified $APP_BUNDLE ($EXPECTED_ARCH, macOS $BINARY_MIN_VERSION+)"
+
+
+# A new SDK may silently build static dependencies for the runner's OS.
+# These imported symbols are unavailable on the supported macOS 14/15 releases.
+if nm -u "$APP_EXECUTABLE" | grep -Eq '[[:space:]]_(pipe2|dup3)$'; then
+    echo "Unsupported newer macOS API in the application. Rebuild all dependencies with MACOSX_DEPLOYMENT_TARGET=14.0." >&2
+    exit 1
+fi
