@@ -21,3 +21,16 @@ jobs:
           cl /EHsc /std:c++17 /Iapps/desktop/src/gui/application mesh/tests/windows_command_test.cpp /Fe:command_test.exe
           if errorlevel 1 exit /b 1
           command_test.exe
+      - name: Exercise real installed Tailscale login
+        shell: pwsh
+        run: |
+          curl.exe -fsSL --retry 3 -o package.exe https://github.com/Wu-Zzz/WuDesk/releases/download/wudesk-v1.7.8-3/WuDesk-Windows-x64.exe
+          $result = Start-Process .\package.exe -ArgumentList '/S' -Wait -PassThru
+          if ($result.ExitCode -ne 0) { throw 'Install failed' }
+          $app = @("$env:ProgramFiles\WuDesk", "${env:ProgramFiles(x86)}\WuDesk") | Where-Object { Test-Path "$_\mesh-cli.exe" } | Select-Object -First 1
+          if (!$app) { throw 'Missing Tailscale CLI' }
+          cl /EHsc /std:c++17 /Iapps/desktop/src/gui/application mesh/tests/windows_live_login.cpp /Fe:live_login.exe
+          if ($LASTEXITCODE) { throw 'Test compile failed' }
+          Copy-Item live_login.exe "$app\live_login.exe"
+          & "$app\live_login.exe"
+          if ($LASTEXITCODE) { throw 'Real login did not return an auth URL' }
