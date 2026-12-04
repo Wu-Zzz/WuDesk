@@ -8,6 +8,10 @@ on:
     paths-ignore: ["**/*.md", "mesh/android/**", "apps/android/**", ".github/workflows/mesh-android.yml"]
   workflow_dispatch:
     inputs:
+      windows_only:
+        type: boolean
+        description: Build and verify only Windows
+        default: false
       mac_only:
         type: boolean
         description: Build and verify only the Mac installer
@@ -27,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: ${{ fromJSON(inputs.mac_only && '["macOS-arm64"]' || '["macOS-arm64","Windows-x64"]') }}
+        platform: ${{ fromJSON(inputs.mac_only && '["macOS-arm64"]' || inputs.windows_only && '["Windows-x64"]' || '["macOS-arm64","Windows-x64"]') }}
     runs-on: ${{ matrix.platform == 'macOS-arm64' && (inputs.mac_runner || 'macos-15') || 'windows-2022' }}
     timeout-minutes: 210
     steps:
@@ -69,7 +73,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: ${{ fromJSON(inputs.mac_only && '["macOS-arm64"]' || '["macOS-arm64","Windows-x64"]') }}
+        platform: ${{ fromJSON(inputs.mac_only && '["macOS-arm64"]' || inputs.windows_only && '["Windows-x64"]' || '["macOS-arm64","Windows-x64"]') }}
     runs-on: ${{ matrix.platform == 'macOS-arm64' && (inputs.mac_runner || 'macos-15') || 'windows-2022' }}
     timeout-minutes: 12
     steps:

@@ -8,7 +8,6 @@
 #endif
 
 namespace mesh {
-#ifndef _WIN32
 inline std::string cli_path() {
 #ifdef _WIN32
     const auto base = SDL_GetBasePath();
@@ -20,6 +19,7 @@ inline std::string cli_path() {
 #endif
 }
 
+#ifndef _WIN32
 // GUI-thread owned. SDL exposes nonblocking pipes: drain before polling for exit.
 class Command {
 public:
