@@ -95,6 +95,25 @@ def build():
     WORK.mkdir(parents=True, exist_ok=True)
     DIST.mkdir(exist_ok=True)
     run("git", "submodule", "update", "--init", "--recursive", cwd=DESK)
+    if not windows:
+        recipe = DESK / "deps/submodules/minirtc/thirdparty/glib/xmake.lua"
+        source = recipe.read_text()
+        marker = "wudesk_macos_pipe_revision"
+        if marker not in source:
+            prefix = """package("glib")
+    if is_plat("macosx") then
+        add_configs("wudesk_macos_pipe_revision", {default = "1", type = "string", readonly = true})
+    end
+    before_install("macosx", function (package)
+        -- New SDK link probes find pipe2 although macOS 14/15 do not provide it.
+        -- GLib already implements pipe + fcntl when this feature is unavailable.
+        io.replace("meson.build", "if cc.has_function(f)",
+            "if f != 'pipe2' and cc.has_function(f)", {plain = true})
+    end)
+"""
+            if source.count('package("glib")') != 1:
+                raise RuntimeError("Unexpected GLib recipe")
+            recipe.write_text(source.replace('package("glib")', prefix))
     checkout_tailscale()
     network_payload(windows)
     flags = ["--USE_CUDA=false", "--CROSSDESK_VERSION=" + version]
