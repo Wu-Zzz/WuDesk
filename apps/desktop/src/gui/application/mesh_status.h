@@ -4,6 +4,7 @@
 #include <charconv>
 #include <string>
 #include <string_view>
+#include <sstream>
 #include <vector>
 #include <nlohmann/json.hpp>
 
@@ -38,17 +39,12 @@ inline bool login_url(std::string_view url) {
 // Tailscale can print a version warning before its JSON. Parse only a complete
 // object, including the first login response while the process is still running.
 inline nlohmann::json command_json(const std::string& output) {
-    size_t begin = output.find('{');
-    while (begin != std::string::npos) {
-        auto end = output.find('}', begin);
-        while (end != std::string::npos) {
-            auto value = nlohmann::json::parse(output.begin() + begin, output.begin() + end + 1, nullptr, false);
-            if (value.is_object()) return value;
-            end = output.find('}', end + 1);
-        }
-        begin = output.find('{', begin + 1);
-    }
-    return nullptr;
+    const auto begin = output.find('{');
+    if (begin == std::string::npos) return nullptr;
+    std::istringstream stream(output.substr(begin));
+    nlohmann::json value;
+    try { stream >> value; } catch (const nlohmann::json::exception&) { return nullptr; }
+    return value.is_object() ? value : nlohmann::json(nullptr);
 }
 inline std::string login_output_url(const std::string& output) {
     const auto obj = command_json(output);
