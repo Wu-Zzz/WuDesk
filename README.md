@@ -2,9 +2,9 @@
 
 WuDesk 把 CrossDesk 远程桌面和 Tailscale 组网装在同一个客户端里。桌面端可以从 Tailscale 设备列表选择电脑发起远控，Android 可以从设备详情进入远程桌面。
 
-WuDesk 1.7.8-3 测试版使用独立的桌面安装标识，默认直连端口为 `52889`。与原版 CrossDesk（默认 `52888`）互连时，可在「通过 IP 添加」指定对方端口。已发布的 1.7.8-2 仍使用旧桌面安装身份。
+WuDesk 1.7.8-3 及后续版本使用独立的桌面安装标识，默认直连端口为 `52889`。与原版 CrossDesk（默认 `52888`）互连时，可在「通过 IP 添加」指定对方端口。已发布的 1.7.8-2 仍使用旧桌面安装身份。
 
-**[下载 WuDesk 并排测试版](https://github.com/Wu-Zzz/WuDesk/releases/tag/wudesk-v1.7.8-3)** · [最新正式版](https://github.com/Wu-Zzz/WuDesk/releases/latest) · [查看所有版本和测试包](https://github.com/Wu-Zzz/WuDesk/releases) · [构建与维护说明](mesh/README.md)
+**[下载最新正式版](https://github.com/Wu-Zzz/WuDesk/releases/latest)** · [查看所有版本和测试包](https://github.com/Wu-Zzz/WuDesk/releases) · [构建与维护说明](mesh/README.md)
 
 | 设备 | 安装包 | 用途 |
 | --- | --- | --- |
