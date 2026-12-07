@@ -99,21 +99,31 @@ def build():
         recipe = DESK / "deps/submodules/minirtc/thirdparty/glib/xmake.lua"
         source = recipe.read_text()
         marker = "wudesk_macos_pipe_revision"
-        if marker not in source:
-            prefix = """package("glib")
-    if is_plat("macosx") then
-        add_configs("wudesk_macos_pipe_revision", {default = "1", type = "string", readonly = true})
-    end
-    before_install("macosx", function (package)
+        legacy_hook = """    before_install("macosx", function (package)
         -- New SDK link probes find pipe2 although macOS 14/15 do not provide it.
         -- GLib already implements pipe + fcntl when this feature is unavailable.
         io.replace("meson.build", "if cc.has_function(f)",
             "if f != 'pipe2' and cc.has_function(f)", {plain = true})
     end)
 """
-            if source.count('package("glib")') != 1:
-                raise RuntimeError("Unexpected GLib recipe")
-            recipe.write_text(source.replace('package("glib")', prefix))
+        source = source.replace(legacy_hook, "")
+        if marker not in source:
+            source = source.replace('package("glib")', '''package("glib")
+    if is_plat("macosx") then
+        add_configs("wudesk_macos_pipe_revision", {default = "1", type = "string", readonly = true})
+    end''', 1)
+        guard = "        -- WuDesk: GLib must use pipe/fcntl on older macOS."
+        if guard not in source:
+            install = '    on_install("windows", "macosx", "iphoneos", "linux", "cross", "mingw", "android", "harmony", function (package)\n'
+            if source.count(install) != 1:
+                raise RuntimeError("Unexpected GLib install recipe")
+            source = source.replace(install, install + guard + """
+        if package:is_plat("macosx") then
+            io.replace("meson.build", "if cc.has_function(f)",
+                "if f != 'pipe2' and cc.has_function(f)", {plain = true})
+        end
+""", 1)
+        recipe.write_text(source)
     checkout_tailscale()
     network_payload(windows)
     flags = ["--USE_CUDA=false", "--CROSSDESK_VERSION=" + version]
