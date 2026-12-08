@@ -116,14 +116,26 @@ UpdateCheckResult CheckUpdate() {
   cli.set_connection_timeout(5);
   cli.set_read_timeout(5);
   cli.set_write_timeout(5);
-  cli.set_max_timeout(std::chrono::seconds(15));
+  const auto budget = std::chrono::seconds(15);
+  cli.set_max_timeout(budget);
   cli.set_follow_location(true);
 
 #if defined(CPPHTTPLIB_OPENSSL_SUPPORT) && defined(__linux__)
   ConfigureLinuxCaCerts(&cli);
 #endif
 
-  auto res = cli.Get("/Wu-Zzz/WuDesk/releases/latest/download/mesh-version.json");
+  constexpr auto path = "/Wu-Zzz/WuDesk/releases/latest/download/mesh-version.json";
+  const auto deadline = std::chrono::steady_clock::now() + budget;
+  auto res = cli.Get(path);
+  // A GitHub release redirect can drop the connection before returning headers.
+  // Retry this idempotent GET once, within the original request budget.
+  if (!res && res.error() == httplib::Error::Read) {
+    const auto remaining = deadline - std::chrono::steady_clock::now();
+    if (remaining >= std::chrono::seconds(1)) {
+      cli.set_max_timeout(remaining);
+      res = cli.Get(path);
+    }
+  }
   if (res) {
     if (res->status == 200) {
       try {
