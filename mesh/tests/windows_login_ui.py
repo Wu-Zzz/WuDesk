@@ -23,6 +23,7 @@ def key(code):
 
 def click(point):
     win32api.SetCursorPos(point)
+    time.sleep(0.3)
     win32api.mouse_event(win32con.MOUSEEVENTF_LEFTDOWN, 0, 0)
     time.sleep(0.12)
     win32api.mouse_event(win32con.MOUSEEVENTF_LEFTUP, 0, 0)
@@ -93,7 +94,7 @@ def main():
             point = find_button(ocr, window, login)
             if point:
                 click(point)
-                print('Clicked login' if login else 'Clicked device list', flush=True)
+                time.sleep(1)
                 break
             time.sleep(1)
         else:
@@ -103,7 +104,23 @@ def main():
         if check_browser():
             print('The installed app opened a Tailscale HTTPS page in the foreground browser.')
             return
-    raise RuntimeError('Could not confirm the Tailscale browser destination')
+    # Report only the final visible failure, never the screen or sign-in link.
+    if win32gui.GetForegroundWindow() == window:
+        rows, _ = ocr(np.array(ImageGrab.grab(win32gui.GetWindowRect(window)).convert('RGB'))[:, :, ::-1].copy())
+        panel = ''.join(row[1] for row in rows or []).lower().replace(' ', '')
+        for marker, reason in [
+            ('连接tailscale', 'Login button still visible'),
+            ('复制登录链接', 'Link ready but no browser in front'),
+            ('授权链接', 'Waiting for the login server'),
+            ('服务不可用', 'Service unavailable'),
+            ('权限', 'Service denied access'),
+            ('失败', 'Sign-in command failed'),
+        ]:
+            if marker in panel:
+                raise RuntimeError(reason)
+        raise RuntimeError('WuDesk stayed in front without a recognizable login prompt')
+    raise RuntimeError('Browser destination not confirmed in ' +
+                       win32gui.GetClassName(win32gui.GetForegroundWindow()))
 
 
 if __name__ == '__main__':
