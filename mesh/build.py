@@ -37,11 +37,37 @@ def checkout_tailscale():
         raise RuntimeError(f"{TS}: expected {TS_REV}, found {actual}")
 
 
+def mac_route_overlay():
+    # Keep the pinned checkout pristine. Only the daemon needs this Darwin fix.
+    relative = Path("net/netns/netns_darwin.go")
+    staging = WORK / "route-overlay"
+    override = staging / relative
+    override.parent.mkdir(parents=True, exist_ok=True)
+    original = (TS / relative).read_text()
+    check = "if len(rm.Addrs) < unix.RTAX_GATEWAY {"
+    if original.count(check) != 1:
+        raise RuntimeError("Review Darwin interface selection before updating Tailscale")
+    # Point-to-point gateways can lack a link-layer address. Use the kernel's
+    # outbound interface, retaining the caller's Tailscale loop prevention.
+    override.write_text(original.replace(check, "if rm.Index > 0 {\n\t\t\treturn rm.Index, nil\n\t\t}\n\t\tif len(rm.Addrs) <= unix.RTAX_GATEWAY {"))
+    overlay = staging / "overlay.json"
+    # Go uses canonical source paths on macOS (/var is a symlink to /private/var).
+    proxy = Path("net/tshttpproxy/system_proxy_darwin.go")
+    overlay.write_text(json.dumps({"Replace": {
+        str((TS / relative).resolve()): str(override.resolve()),
+        str((TS / proxy).resolve()): str((MESH / "packaging" / proxy.name).resolve()),
+    }}))
+    return overlay
+
+
 def network_payload(windows):
     PAYLOAD.mkdir(exist_ok=True)
     suffix = ".exe" if windows else ""
     for binary in ("tailscale", "tailscaled"):
-        run("go", "build", "-trimpath", "-o", PAYLOAD / (binary + suffix), "./cmd/" + binary, cwd=TS)
+        flags = ["-trimpath"]
+        if not windows and binary == "tailscaled":
+            flags.append("-overlay=" + str(mac_route_overlay()))
+        run("go", "build", *flags, "-o", PAYLOAD / (binary + suffix), "./cmd/" + binary, cwd=TS)
     shutil.copyfile(TS / "LICENSE", PAYLOAD / "Tailscale-LICENSE.txt")
     if windows:
         archive = WORK / "wintun-0.14.1.zip"

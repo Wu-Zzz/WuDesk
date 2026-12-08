@@ -65,8 +65,8 @@ inline std::string login_failure(const std::string& output) {
     if (output.find("non-default flags") != output.npos)
         return "已有 Tailscale 配置与登录命令不兼容，请先在原 Tailscale 客户端完成登录。";
     if (output.find("timeout") != output.npos)
-        return "登录等待超时，请重试，或使用已复制的登录链接。";
-    return "Tailscale 登录命令失败，请重试或使用登录链接。";
+        return "连接 Tailscale 登录服务器超时，请重新连接。";
+    return "Tailscale 登录命令失败，请重新连接。";
 }
 inline Status parse(const std::string& bytes) {
     auto data = command_json(bytes);

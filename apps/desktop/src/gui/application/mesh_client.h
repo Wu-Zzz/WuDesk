@@ -96,17 +96,23 @@ public:
     Command status, login;
     std::vector<Peer> displayed;
     std::chrono::steady_clock::time_point next{};
+    std::chrono::steady_clock::time_point login_started{};
     std::string pending_url;
     bool browser_failed = false;
     bool open_browser = false;
     bool login_failed = false;
     std::string failure_message;
+    void open_pending() {
+        if (login_url(pending_url)) browser_failed = !SDL_OpenURL(pending_url.c_str());
+    }
     void sign_in() {
+        if (login.active()) return;
+        login_started = std::chrono::steady_clock::now();
         pending_url.clear();
         failure_message.clear();
         browser_failed = false;
         login_failed = false;
-        open_browser = login.active() || login.start(true);
+        open_browser = login.start(true);
         login_failed = !open_browser;
         next = {};
     }

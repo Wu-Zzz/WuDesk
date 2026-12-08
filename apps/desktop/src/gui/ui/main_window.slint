@@ -418,6 +418,7 @@ export component MainWindow inherits Window {
     in property <[MeshPeer]> mesh-peers;
     callback mesh-refresh();
     in property <bool> mesh-has-login-url;
+    callback mesh-open-login();
     callback mesh-copy-login();
     callback mesh-login();
     title: root.window-title;
@@ -4314,6 +4315,7 @@ export component MainWindow inherits Window {
         status: root.mesh-status; peers: root.mesh-peers; can-login: root.mesh-can-login;
         close => { root.mesh-panel-open = false; }
         has-login-url: root.mesh-has-login-url;
+        open-login => { root.mesh-open-login(); }
         copy-login => { root.mesh-copy-login(); }
         login => { root.mesh-login(); }
         connect-peer(ip) => {

@@ -9,7 +9,15 @@ if launchctl print "system/$job" >/dev/null 2>&1; then
     launchctl bootout "system/$job"
 fi
 install -d -m 0700 -o root -g wheel /var/db/crossdesk-mesh
-launchctl bootstrap system "$plist"
+# bootout can return before the previous job has fully released its label.
+for attempt in 1 2 3 4 5; do
+    if launchctl bootstrap system "$plist"; then break; fi
+    if [ "$attempt" = 5 ]; then
+        echo "Cannot start the WuDesk network service after five attempts." >&2
+        exit 1
+    fi
+    sleep 1
+done
 user=$(stat -f '%Su' /dev/console)
 case "$user" in root|loginwindow|_mbsetupuser|'') exit 0 ;; esac
 for n in $(seq 1 20); do

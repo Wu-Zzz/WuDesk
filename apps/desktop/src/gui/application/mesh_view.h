@@ -28,7 +28,7 @@ void refresh(Client& client, Window& view) {
         if (!client.open_browser || url.empty()) return;
         client.open_browser = false;
         client.pending_url = url;
-        client.browser_failed = !SDL_OpenURL(url.c_str());
+        client.open_pending();
     };
     auto login_result = client.login.poll();
     if (client.open_browser)
@@ -37,6 +37,7 @@ void refresh(Client& client, Window& view) {
         client.open_browser = false;
         client.login_failed = true;
         client.failure_message = login_failure(login_result->output);
+        client.pending_url.clear();
     }
     if (auto result = client.status.poll()) {
         try {
@@ -61,6 +62,8 @@ void refresh(Client& client, Window& view) {
                     message = "浏览器未打开，请复制登录链接到浏览器。";
                 else if (!client.pending_url.empty())
                     message = "请在浏览器完成登录，也可以复制登录链接。";
+                else if (client.login.active() && now - client.login_started >= seconds(12))
+                    message = "还没有收到授权链接。正在等待 Tailscale 登录服务器响应。";
                 else if (client.login.active())
                     message = "正在向 Tailscale 获取登录链接…";
                 view.set_mesh_status(message);

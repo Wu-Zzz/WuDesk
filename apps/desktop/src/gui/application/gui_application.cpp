@@ -1939,6 +1939,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
       SendKeyInput(std::string(text), pressed, ctrl, alt, shift, meta);
   });
   main->on_mesh_refresh([this] { ui_->mesh_client.next = {}; });
+  main->on_mesh_open_login([this] { ui_->mesh_client.open_pending(); });
   main->on_mesh_copy_login([this] {
     const auto& url = ui_->mesh_client.pending_url;
     if (!url.empty()) SDL_SetClipboardText(url.c_str());

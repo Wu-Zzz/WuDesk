@@ -35,6 +35,13 @@ try {
         & $daemon install-system-daemon
         if ($LASTEXITCODE -ne 0) { throw 'Could not register the network service.' }
     }
+    # Use the OS route to each destination on multi-interface machines.
+    # This installer only reaches this branch for the service it owns.
+    $serviceKey = 'HKLM:\SYSTEM\CurrentControlSet\Services\Tailscale'
+    $current = (Get-ItemProperty -Path $serviceKey).Environment
+    $vars = @($current | Where-Object { $_ -and $_ -notmatch '^TS_BIND_TO_INTERFACE_BY_ROUTE=' })
+    $vars += 'TS_BIND_TO_INTERFACE_BY_ROUTE=1'
+    New-ItemProperty -Path $serviceKey -Name Environment -PropertyType MultiString -Value $vars -Force | Out-Null
     Start-Service Tailscale
 } catch {
     if ($svc) { Start-Service Tailscale -ErrorAction SilentlyContinue }

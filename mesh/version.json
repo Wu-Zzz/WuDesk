@@ -1,8 +1,10 @@
 {
-  "version": "1.7.8-4",
+  "version": "1.7.8-5",
   "androidVersionCode": 1070804,
-  "releaseName": "WuDesk 1.7.8-4",
+  "releaseName": "WuDesk 1.7.8-5",
   "downloads": {
-    "android-arm64": { "version": "1.7.8-4" }
+    "android-arm64": {
+      "version": "1.7.8-4"
+    }
   }
 }
