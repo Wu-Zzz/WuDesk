@@ -56,9 +56,20 @@ jobs:
           test ! -e /Applications/Tailscale.app
           sudo mkdir -p /Applications/Tailscale.app/Contents/MacOS
           cli=/Applications/Tailscale.app/Contents/MacOS/Tailscale
-          printf '%s\n' '#!/bin/sh' 'test "$*" = "status --json" || exit 1' 'cat /tmp/wudesk-ci-peer-status.json' | sudo tee "$cli" >/dev/null
+          sudo tee "$cli" >/dev/null <<'FIXTURE'
+          #!/bin/sh
+          test "$*" = "status --json" || exit 1
+          count="$HOME/.wudesk-test-polls"
+          n=$(cat "$count" 2>/dev/null || echo 0)
+          echo "$((n + 1))" > "$count"
+          case "$n" in
+            0|1|2) echo '{"BackendState":"NoState","Health":["fetch control key: timeout"]}'; exit 0 ;;
+            6|7|8) online=false ;;
+            *) online=true ;;
+          esac
+          echo '{"BackendState":"Running","Peer":{"a":{"HostName":"CI-peer","Online":' "$online" ',"TailscaleIPs":["100.64.1.2"]}}}'
+          FIXTURE
           sudo chmod 755 "$cli"
-          echo '{"BackendState":"NoState","Health":["fetch control key: timeout"]}' > /tmp/wudesk-ci-peer-status.json
           sudo installer -pkg ../../../bundle/WuDesk-macOS-arm64.pkg -target /
           if sudo launchctl print system/local.crossdesk.mesh >/dev/null 2>&1; then exit 1; fi
           mkdir -p "$HOME/.cache/WuDesk"

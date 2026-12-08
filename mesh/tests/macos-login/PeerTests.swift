@@ -17,19 +17,12 @@ final class PeerTests: XCTestCase {
         devices.click()
         XCTAssertTrue(button("刷新").waitForExistence(timeout: 5))
         XCTAssertTrue(button("打开 Tailscale").waitForExistence(timeout: 10))
-        let state = URL(fileURLWithPath: "/tmp/wudesk-ci-peer-status.json")
         let peer = button("CI-peer")
-        func setOnline(_ online: Bool) throws {
-            let json = #"{"BackendState":"Running","Peer":{"a":{"HostName":"CI-peer","Online":\#(online),"TailscaleIPs":["100.64.1.2"]}}}"#
-            try json.write(to: state, atomically: true, encoding: .utf8)
-        }
-        try setOnline(true)
+        let refresh = app.buttons.matching(NSPredicate(format: "title == %@ OR label == %@", "刷新", "刷新")).firstMatch
         XCTAssertTrue(peer.waitForExistence(timeout: 10), "New online peer missing without manual refresh")
-        try setOnline(false)
-        button("刷新").click()
+        refresh.click()
         XCTAssertTrue(peer.waitForNonExistence(timeout: 10))
-        try setOnline(true)
-        button("刷新").click()
+        refresh.click()
         XCTAssertTrue(peer.waitForExistence(timeout: 10))
         peer.click()
         let endpoint = NSPredicate(format: "value == %@", "100.64.1.2")
