@@ -162,7 +162,11 @@ def build():
         recipe.write_text(source)
     checkout_tailscale()
     network_payload(windows)
-    flags = ["--USE_CUDA=false", "--CROSSDESK_VERSION=" + version]
+    key = (MESH / "packaging/update-public-key.hex").read_text().strip()
+    if len(key) != 64 or any(c not in "0123456789abcdef" for c in key):
+        raise ValueError("Missing or invalid WuDesk update public key")
+    flags = ["--USE_CUDA=false", "--CROSSDESK_VERSION=" + version,
+             "--CROSSDESK_UPDATE_PUBLIC_KEY=" + key]
     if not windows:
         flags.append("--target_minver=14.0")
     run("xmake", "f", "-y", *flags, cwd=DESK)

@@ -23,7 +23,12 @@
 namespace crossdesk::updater {
 namespace {
 constexpr std::uint64_t kMaxPackageSize = 2ULL * 1024 * 1024 * 1024;
-constexpr const char* kDownloadOrigin = "https://downloads.crossdesk.cn";
+constexpr const char* kDownloadOrigin = "https://github.com";
+constexpr const char* kAssetOrigin = "https://release-assets.githubusercontent.com";
+
+std::string ReleasePath(const std::string& version, const std::string& filename) {
+  return "/Wu-Zzz/WuDesk/releases/download/wudesk-v" + version + "/" + filename;
+}
 
 std::string Hex(const unsigned char* data, std::size_t length) {
   constexpr char digits[] = "0123456789abcdef";
@@ -51,20 +56,8 @@ std::vector<unsigned char> Unhex(const std::string& value, std::size_t size) {
 std::string ExpectedFilename(const std::string& platform, const std::string& version) {
   if (version.empty() || version.find_first_not_of("0123456789.-") != std::string::npos)
     throw std::runtime_error("Invalid release filename version");
-  if (platform == "windows-x64") return "crossdesk-win-x64-v" + version + ".exe";
-  if (platform == "windows-x86") return "crossdesk-win-x86-v" + version + ".exe";
-  if (platform == "windows-x64-portable")
-    return "crossdesk-win-x64-portable-v" + version + ".zip";
-  if (platform == "windows-x86-portable")
-    return "crossdesk-win-x86-portable-v" + version + ".zip";
-  if (platform == "macos-x64" || platform == "macos-arm64")
-    return "crossdesk-" + platform + "-v" + version + ".pkg";
-  for (const std::string arch : {"amd64", "arm64"}) {
-    if (platform == "linux-" + arch)
-      return "crossdesk-linux-" + arch + "-v" + version + ".deb";
-    if (platform == "linux-" + arch + "-virtual-desktop-xfce")
-      return "crossdesk-virtual-desktop-xfce-linux-" + arch + "-v" + version + ".deb";
-  }
+  if (platform == "windows-x64") return "WuDesk-Windows-x64.exe";
+  if (platform == "macos-arm64") return "WuDesk-macOS-arm64.pkg";
   throw std::runtime_error("Unsupported update platform");
 }
 }  // namespace
@@ -104,7 +97,7 @@ Artifact VerifyEnvelope(const std::string& envelope, const std::string& public_k
     throw std::runtime_error("Update platform/version does not match this installation");
   if (!artifact.size || artifact.size > kMaxPackageSize ||
       artifact.filename != ExpectedFilename(platform, artifact.version) ||
-      artifact.url != std::string(kDownloadOrigin) + "/" + artifact.filename)
+      artifact.url != std::string(kDownloadOrigin) + ReleasePath(artifact.version, artifact.filename))
     throw std::runtime_error("Invalid update package metadata");
   Unhex(artifact.sha256, 32);
   return artifact;
@@ -150,11 +143,11 @@ std::string DownloadUrl(const std::string& manifest, const std::string& platform
   try {
     const auto download = nlohmann::json::parse(manifest).at("downloads").at(platform);
     const auto filename = ExpectedFilename(platform, version);
-    const auto url = std::string(kDownloadOrigin) + "/" + filename;
+    const auto url = std::string(kDownloadOrigin) + ReleasePath(version, filename);
     if (download.at("version") == version && download.at("filename") == filename &&
         download.at("url") == url) return url;
   } catch (const std::exception&) {}
-  return "https://crossdesk.cn";
+  return "https://github.com/Wu-Zzz/WuDesk/releases/latest";
 }
 
 std::string SignedDownload(const std::string& manifest, const std::string& platform) {
@@ -193,31 +186,46 @@ void VerifyPackage(const fs::path& file, const Artifact& artifact) {
 
 void DownloadPackage(const Artifact& artifact, const fs::path& destination,
                      std::atomic<int>& progress, const std::atomic<bool>& cancel) {
-  httplib::Client client(kDownloadOrigin);
-  client.set_connection_timeout(10);
-  client.set_read_timeout(30);
-  client.set_write_timeout(10);
-  client.set_max_timeout(std::chrono::minutes(30));
-  client.set_follow_location(false);
-#if defined(__linux__)
-  for (const char* bundle : {"/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt"}) {
-    if (fs::exists(bundle)) { client.set_ca_cert_path(bundle); break; }
-  }
-#endif
+  const auto path = ReleasePath(artifact.version, artifact.filename);
+  if (artifact.filename != ExpectedFilename(artifact.platform, artifact.version) ||
+      artifact.url != std::string(kDownloadOrigin) + path)
+    throw std::runtime_error("Unexpected WuDesk release URL");
   std::ofstream file(destination, std::ios::binary | std::ios::trunc);
   if (!file) throw std::runtime_error("Cannot create update download");
   std::uint64_t received = 0;
-  const auto response = client.Get(("/" + artifact.filename).c_str(),
-      [&](const httplib::Response& headers) {
-        return headers.status == 200 && !cancel.load();
-      },
-      [&](const char* data, std::size_t length) {
-        if (cancel.load() || length > artifact.size - received) return false;
-        file.write(data, static_cast<std::streamsize>(length));
-        received += length;
-        progress.store(static_cast<int>(received * 100 / artifact.size));
-        return static_cast<bool>(file);
-      });
+  auto fetch = [&](const char* origin, const std::string& target) {
+    httplib::Client client(origin);
+    client.set_connection_timeout(10);
+    client.set_read_timeout(30);
+    client.set_write_timeout(10);
+    client.set_max_timeout(std::chrono::minutes(30));
+    client.set_follow_location(false);
+    bool redirect = false;
+    return client.Get(target.c_str(),
+        [&](const httplib::Response& headers) {
+          redirect = headers.status == 302;
+          return !cancel.load() && (redirect || headers.status == 200);
+        },
+        [&](const char* data, std::size_t length) {
+          if (cancel.load()) return false;
+          if (redirect) return true;
+          if (length > artifact.size - received) return false;
+          file.write(data, static_cast<std::streamsize>(length));
+          received += length;
+          progress.store(static_cast<int>(received * 100 / artifact.size));
+          return static_cast<bool>(file);
+        });
+  };
+  auto response = fetch(kDownloadOrigin, path);
+  if (response && response->status == 302 && !cancel.load()) {
+    // Follow only the single HTTPS redirect to GitHub's release asset host.
+    const auto location = response->get_header_value("Location");
+    const std::string origin(kAssetOrigin);
+    if (location.rfind(origin + "/", 0) != 0 ||
+        location.find_first_of("\r\n\\# ") != std::string::npos)
+      throw std::runtime_error("Unexpected GitHub asset redirect");
+    response = fetch(kAssetOrigin, location.substr(origin.size()));
+  }
   file.close();
   if (!response || response->status != 200 || !file || received != artifact.size || cancel.load())
     throw std::runtime_error(cancel.load() ? "Update cancelled" : "Update download failed");

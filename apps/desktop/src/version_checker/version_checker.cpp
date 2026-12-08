@@ -143,6 +143,21 @@ UpdateCheckResult CheckUpdate() {
         auto info = ParseVersionInfo(manifest);
         if (info) {
           info->download_url = "https://github.com/Wu-Zzz/WuDesk/releases/latest";
+#if (defined(__APPLE__) || defined(_WIN32)) && !CROSSDESK_PORTABLE
+          // Offer in-app installation only for the exact version shown in the UI.
+          // An unsigned or invalid entry must keep manual download available.
+          const auto platform = updater::PlatformKey(updater::ExecutablePath());
+          const auto envelope = updater::SignedDownload(res->body, platform);
+          if (!envelope.empty()) {
+            try {
+              const auto artifact = updater::VerifyEnvelope(
+                  envelope, updater::PublicKey(), platform, updater::BuildVersion());
+              if (artifact.version == info->version) info->update_envelope = envelope;
+            } catch (const std::exception&) {
+              LOG_WARN("WuDesk package metadata did not pass verification");
+            }
+          }
+#endif
           LOG_INFO("Fetched version.json: latest_version={}, releaseDate={}, patch={}",
                    info->version, info->release_date, info->patch);
           return std::move(*info);
