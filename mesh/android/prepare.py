@@ -3,6 +3,7 @@ import argparse
 import json
 import shutil
 import subprocess
+import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from zipfile import ZipFile
@@ -46,6 +47,11 @@ def integrate(ts, crossdesk, apk):
                     target.parent.mkdir(parents=True, exist_ok=True)
                     target.write_bytes(bundle.read(item))
 
+    # The native app generates its cursor resources during Gradle preBuild.
+    # The integrated client uses a library module with its own build file.
+    subprocess.run([sys.executable, crossdesk / "scripts/generate_mobile_cursors.py",
+                    "android", src / "res"], check=True)
+    shutil.copyfile(ts / "LICENSE", src / "assets/Tailscale-Android-LICENSE.txt")
     manifest = src / "AndroidManifest.xml"
     tree = ET.parse(manifest)
     app = tree.find("application")
