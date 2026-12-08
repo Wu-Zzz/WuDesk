@@ -2271,7 +2271,10 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     if (!ui_->gallery_control_id.empty() && !ui_->gallery_transition.Active())
       SendKeyInput(std::string(text), pressed, ctrl, alt, shift, meta);
   });
-  main->on_mesh_refresh([this] { ui_->mesh_client.next = {}; });
+  main->on_mesh_refresh([this, main] {
+    main->set_mesh_status("正在刷新 Tailscale 设备…");
+    ui_->mesh_client.next = {};
+  });
   main->on_mesh_open_login([this] { ui_->mesh_client.open_pending(); });
   main->on_mesh_copy_login([this] {
     const auto& url = ui_->mesh_client.pending_url;
@@ -2537,7 +2540,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     if (ui_->Window(!gallery_window)->get_lan_open() || lan_connecting_)
       return UiText("Busy");
     try {
-      const auto [address, port] = lan::ParseEndpoint(Trim(std::string(endpoint)), 52889);
+      const auto [address, port] = lan::ParseEndpoint(Trim(std::string(endpoint)));
       if (!LanAvailable()) return UiText(lan_error_.empty() ? "Busy" : lan_error_);
       lan_expected_key_.clear();
       lan_saved_password_ = false;

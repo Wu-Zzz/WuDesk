@@ -24,7 +24,7 @@ class Thumbnail {
  public:
   struct LanTarget {
     std::string address;
-    unsigned port = 52889;
+    unsigned port = 52888;
     std::string fingerprint;
   };
   static bool IsLanRecordId(const std::string& id) {

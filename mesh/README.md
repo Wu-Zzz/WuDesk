@@ -6,9 +6,9 @@
 
 在 [桌面构建](https://github.com/Wu-Zzz/WuDesk/actions/workflows/mesh-desktop.yml) 或 [安卓构建](https://github.com/Wu-Zzz/WuDesk/actions/workflows/mesh-android.yml) 里选择 `mesh` 分支上成功的运行，下载对应平台的 artifact 并解压。安卓 CI 产出待签名的 Release APK。安装请使用本仓库正式 Release 中以固定密钥签名的 APK。
 
-桌面端启用 WuDesk 的 IP 直连，打开「Tailscale 设备」并登录。两端登录同一 tailnet 后，选择在线的被控电脑，确认设备指纹并输入这台电脑的直连密码。Android 在 Tailscale 设备详情里点「远程桌面」。被控端需运行 WuDesk 并开放直连，默认端口为 52889。
+桌面端启用 WuDesk 的 IP 直连，打开「Tailscale 设备」并登录。两端登录同一 tailnet 后，选择在线的被控电脑，确认设备指纹并输入这台电脑的直连密码。Android 在 Tailscale 设备详情里点「远程桌面」。被控端可运行 WuDesk 或 CrossDesk，需开启 IP 直连，默认端口为 52888。
 
-Windows 安装器可复用已有的 Tailscale 服务。Mac 整合版使用独立的节点身份，首次连接前先断开官方客户端的 VPN，再在整合版登录。
+Windows 安装器可复用已有的 Tailscale 服务。Mac 安装器检测到官方 Tailscale 时复用其节点，否则启动内置服务。设备窗口每两秒读取在线设备，也可以点击刷新。
 
 ## 发布规则
 

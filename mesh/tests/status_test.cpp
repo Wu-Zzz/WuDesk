@@ -20,6 +20,17 @@ int main() {
     assert(login_output_url("{\"AuthURL\":\"https://example.com\"}\n").empty());
     assert(login_output_url("warning: client version differs\r\n" + first) == "https://login.tailscale.com/a/example");
     assert(parse("warning: client version differs\n{\"BackendState\":\"Stopped\"}\r\n").state == "Stopped");
+    for (const auto state : {"Starting", "NoState"}) {
+        auto stalled = parse(nlohmann::json{{"BackendState", state},
+            {"Health", {"fetch control key: context deadline exceeded"}}}.dump());
+        assert(stalled.control_unreachable && stalled.peers.empty());
+    }
+    auto snapshot = nlohmann::json::parse(R"({"BackendState":"Running","Peer":{"a":{"HostName":"new","Online":false,"TailscaleIPs":["100.64.1.2"]}}})");
+    assert(parse(snapshot.dump()).peers.empty());
+    snapshot["Peer"]["a"]["Online"] = true;
+    assert(parse(snapshot.dump()).peers.size() == 1);
+    snapshot["Peer"]["a"]["Online"] = false;
+    assert(parse(snapshot.dump()).peers.empty());
     bool malformed = false;
     try { parse("truncated"); } catch (const nlohmann::json::exception&) { malformed = true; }
     assert(malformed);

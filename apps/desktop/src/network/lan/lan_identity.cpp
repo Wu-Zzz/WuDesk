@@ -524,7 +524,7 @@ void Identity::Load() {
     if (!address.empty())
       settings["ports"][address] = settings.contains("port")
                                        ? settings["port"]
-                                       : nlohmann::json(52889u);
+                                       : nlohmann::json(kDefaultDirectPort);
   }
   Require(settings["ports"].is_object(), "Invalid LAN port settings");
   // Preserve the shared port when upgrading the IPv4 wildcard to dual stack.
@@ -538,7 +538,12 @@ void Identity::Load() {
                 port.is_number_integer() && port > 0 && port <= 65535,
             "Invalid LAN port settings");
   settings["address"] = address;
-  settings["version"] = 2;
+  // The old shared listener was persisted even when the user never changed it.
+  // Re-select the default once. Keep custom ports and per-interface settings.
+  if (settings.value("version", 1) < 3 && settings.value("listen_all", true) &&
+      settings["ports"].value(kAllInterfaces, 0u) == 52889u)
+    settings["ports"].erase(kAllInterfaces);
+  settings["version"] = 3;
   settings.erase("enabled");
   settings.erase("interface");
   settings.erase("port");
@@ -658,7 +663,7 @@ void Identity::SaveSettings(const std::string& address, unsigned port) {
   state_ = std::move(next);
 }
 unsigned Identity::PortFor(const std::string& address) const {
-  return state_.at("settings").at("ports").value(address, 52889u);
+  return state_.at("settings").at("ports").value(address, kDefaultDirectPort);
 }
 bool Identity::HasPortFor(const std::string& address) const {
   return state_.at("settings").at("ports").contains(address);

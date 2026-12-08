@@ -101,7 +101,7 @@ def integrate(ts, crossdesk, apk):
           androidx.compose.material3.Button(
               onClick = {
                 val intent = android.content.Intent(context, cn.crossdesk.mobile.MainActivity::class.java)
-                intent.putExtra("mesh_peer", "$meshIP:52889")
+                intent.putExtra("mesh_peer", "$meshIP:52888")
                 context.startActivity(intent)
               },
               modifier = Modifier.padding(16.dp),

@@ -16,6 +16,7 @@ struct Peer {
 struct Status {
     std::string state, auth_url;
     std::vector<Peer> peers;
+    bool control_unreachable = false;
 };
 inline bool overlay_ipv4(std::string_view ip) {
     std::array<int, 4> bytes{};
@@ -71,6 +72,18 @@ inline std::string login_failure(const std::string& output) {
 inline Status parse(const std::string& bytes) {
     auto data = command_json(bytes);
     Status out{data.at("BackendState").get<std::string>(), {}, {}};
+    // Do not display raw health strings: they can contain URLs and account details.
+    if (data.contains("Health") && data["Health"].is_array()) {
+        for (const auto& warning : data["Health"]) {
+            if (!warning.is_string()) continue;
+            const auto& text = warning.get_ref<const std::string&>();
+            if (text.find("fetch control key") != std::string::npos ||
+                text.find("controlplane.tailscale.com") != std::string::npos ||
+                text.find("coordination server") != std::string::npos ||
+                text.find("control server") != std::string::npos)
+                out.control_unreachable = true;
+        }
+    }
     auto url = data.value("AuthURL", std::string{});
     if (login_url(url)) out.auth_url = url;
     if (out.state != "Running" || !data.contains("Peer") || !data["Peer"].is_object()) return out;

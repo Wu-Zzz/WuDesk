@@ -7,7 +7,7 @@
 
 namespace crossdesk::mobile_controller {
 namespace {
-constexpr unsigned kDefaultPort = 52889;
+constexpr unsigned kDefaultPort = lan::kDefaultDirectPort;
 }
 struct DirectConnection::Impl {
   MiniRtcPeerPtr* peer = nullptr;

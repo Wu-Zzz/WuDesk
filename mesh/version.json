@@ -1,11 +1,11 @@
 {
-  "version": "1.7.8-6",
-  "androidVersionCode": 1070806,
-  "releaseName": "WuDesk 1.7.8-6",
+  "version": "1.7.8-7",
+  "androidVersionCode": 1070807,
+  "releaseName": "WuDesk 1.7.8-7",
   "downloads": {
     "android-arm64": {
-      "version": "1.7.8-6"
+      "version": "1.7.8-7"
     }
   },
-  "releaseNotes": "新增 Windows x64 和 Apple 芯片 Mac 应用内更新。请先手动安装本版，后续支持签名的新版可在 WuDesk 内下载安装。\n\n检查更新时若读取网络响应失败，客户端会自动重试一次。\n\n更新将中断当前远程连接和文件传输，请先保存工作。"
+  "releaseNotes": "Mac 已安装官方 Tailscale 时复用官方节点，保留内置身份数据。未安装时继续使用内置服务。\n\n设备面板支持手动刷新和自动刷新，显示控制服务器连接异常与启动超时。\n\n直连默认端口统一为 52888。连接原版 CrossDesk 可以只填 IP，使用其他端口时填写 IP:端口。"
 }

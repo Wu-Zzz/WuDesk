@@ -8,6 +8,12 @@ plist=/Library/LaunchDaemons/$job.plist
 if launchctl print "system/$job" >/dev/null 2>&1; then
     launchctl bootout "system/$job"
 fi
+# Never run the user-installed CLI as root. Leave the bundled identity intact
+# but unload its daemon on Macs where the desktop client owns the tunnel.
+if [ -x /Applications/Tailscale.app/Contents/MacOS/Tailscale ]; then
+    mv -f "$plist" "$bin/$job.plist.inactive"
+    exit 0
+fi
 install -d -m 0700 -o root -g wheel /var/db/crossdesk-mesh
 # bootout can return before the previous job has fully released its label.
 for attempt in 1 2 3 4 5; do

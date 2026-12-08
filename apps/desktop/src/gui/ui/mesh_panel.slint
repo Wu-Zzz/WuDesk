@@ -5,6 +5,8 @@ export component MeshPanel inherits Rectangle {
     in property <bool> can-login;
     in property <[MeshPeer]> peers;
     callback close();
+    callback refresh();
+    in property <bool> system-client;
     in property <bool> has-login-url;
     callback open-login();
     callback copy-login();
@@ -13,7 +15,7 @@ export component MeshPanel inherits Rectangle {
     background: #0007;
     TouchArea { clicked => { root.close(); } }
     Rectangle {
-        width: min(420px, parent.width - 40px);
+        width: min(480px, parent.width - 40px);
         height: min(420px, parent.height - 40px);
         x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
         border-radius: 10px; background: #fafafa;
@@ -22,10 +24,12 @@ export component MeshPanel inherits Rectangle {
             padding: 18px; spacing: 10px;
             HorizontalLayout {
                 Text { text: "Tailscale 设备"; font-size: 18px; color: #202934; vertical-alignment: center; }
+                spacing: 8px;
+                Button { text: "刷新"; clicked => { root.refresh(); } }
                 Button { text: "关闭"; clicked => { root.close(); } }
             }
-            Text { text: root.status; color: #465467; wrap: word-wrap; }
-            if root.can-login: Button { text: "连接 Tailscale"; clicked => { root.login(); } }
+            Text { text: (root.system-client ? "官方客户端 · " : "") + root.status; color: #465467; wrap: word-wrap; }
+            if root.can-login: Button { text: root.system-client ? "打开 Tailscale" : "连接 Tailscale"; clicked => { root.login(); } }
             if root.has-login-url: HorizontalLayout {
                 spacing: 8px;
                 Button { text: "打开登录页"; clicked => { root.open-login(); } }

@@ -7,6 +7,7 @@ template<class Window>
 void refresh(Client& client, Window& view) {
     using namespace std::chrono;
     const auto now = steady_clock::now();
+    view.set_mesh_system(client.system);
     auto replace_peers = [&](const std::vector<Peer>& peers) {
         if (client.displayed == peers) return;
         auto model = std::make_shared<slint::VectorModel<crossdesk::ui::MeshPeer>>();
@@ -22,7 +23,7 @@ void refresh(Client& client, Window& view) {
     auto unavailable = [&] {
         replace_peers({});
         view.set_mesh_status("Tailscale 服务不可用，请检查服务是否正在运行。");
-        view.set_mesh_can_login(false);
+        view.set_mesh_can_login(client.system);
     };
     auto open_login = [&](const std::string& url) {
         if (!client.open_browser || url.empty()) return;
@@ -44,14 +45,20 @@ void refresh(Client& client, Window& view) {
             if (result->code != 0) throw std::runtime_error("status unavailable");
             auto st = parse(result->output);
             replace_peers(st.peers);
-            const bool needs_login = st.state == "NeedsLogin" || st.state == "Stopped";
+            const bool initializing = st.state == "NoState" || st.state == "Starting";
+            if (!initializing) client.initializing_since = {};
+            else if (client.initializing_since == steady_clock::time_point{}) client.initializing_since = now;
+            const bool stalled = initializing && now - client.initializing_since >= seconds(12);
+            const bool needs_login = st.state == "NeedsLogin" || st.state == "Stopped" ||
+                (initializing && (st.control_unreachable || stalled || !st.auth_url.empty()));
             view.set_mesh_can_login(needs_login && !client.login.active());
             if (!needs_login) client.pending_url.clear();
             if (st.state == "Running") {
                 client.open_browser = false;
                 client.login_failed = false;
                 const auto label = "Tailscale 已连接 · " + std::to_string(st.peers.size()) + " 台在线设备";
-                view.set_mesh_status(slint::SharedString(label.c_str()));
+                view.set_mesh_status(slint::SharedString((st.control_unreachable
+                    ? "控制服务器不可达，设备列表可能已过期" : label).c_str()));
             } else if (st.state == "NeedsMachineAuth") {
                 view.set_mesh_status("请在 Tailscale 管理台批准此设备。");
             } else if (needs_login) {
@@ -63,19 +70,24 @@ void refresh(Client& client, Window& view) {
                     message = "浏览器未打开，请复制登录链接到浏览器。";
                 else if (!client.pending_url.empty())
                     message = "请在浏览器完成登录，也可以复制登录链接。";
+                else if (st.control_unreachable)
+                    message = "无法连接 Tailscale 控制服务器，暂时无法同步设备。";
+                else if (stalled)
+                    message = "Tailscale 启动超时，请检查连接后刷新。";
                 else if (client.login.active() && now - client.login_started >= seconds(12))
                     message = "还没有收到授权链接。正在等待 Tailscale 登录服务器响应。";
                 else if (client.login.active())
                     message = "正在向 Tailscale 获取登录链接…";
                 view.set_mesh_status(message);
             } else {
-                view.set_mesh_status(st.state == "Starting" ? "Tailscale 正在连接…" : "Tailscale 正在初始化…");
+                view.set_mesh_status(initializing ? "Tailscale 正在连接…" : "无法识别 Tailscale 状态，请刷新。");
             }
         } catch (const std::exception&) { unavailable(); }
     }
     view.set_mesh_has_login_url(!client.pending_url.empty());
     if (view.get_mesh_panel_open() && !client.status.active() && now >= client.next) {
-        client.next = now + (client.login.active() ? seconds(1) : seconds(4));
+        client.next = now + (client.login.active() ? seconds(1) : seconds(2));
+        client.system = use_system_tailscale();
         if (!client.status.start(false)) unavailable();
     }
 }

@@ -8,11 +8,20 @@
 #endif
 
 namespace mesh {
+inline bool use_system_tailscale() {
+#ifdef __APPLE__
+    return SDL_GetPathInfo("/Applications/Tailscale.app/Contents/MacOS/Tailscale", nullptr);
+#else
+    return false;
+#endif
+}
+
 inline std::string cli_path() {
 #ifdef _WIN32
     const auto base = SDL_GetBasePath();
     return base ? std::string(base) + "mesh-cli.exe" : std::string{};
 #elif defined(__APPLE__)
+    if (use_system_tailscale()) return "/Applications/Tailscale.app/Contents/MacOS/Tailscale";
     return "/Library/PrivilegedHelperTools/CrossDeskMesh/tailscale";
 #else
     return {};
@@ -35,7 +44,8 @@ public:
         if (cli.empty()) return false;
         std::vector<const char*> args{cli.c_str()};
 #ifdef __APPLE__
-        args.push_back("--socket=/var/run/crossdesk-mesh.sock");
+        if (cli == "/Library/PrivilegedHelperTools/CrossDeskMesh/tailscale")
+            args.push_back("--socket=/var/run/crossdesk-mesh.sock");
 #endif
         if (login) args.insert(args.end(), {"up", "--json", "--timeout=90s"});
         else args.insert(args.end(), {"status", "--json"});
@@ -98,6 +108,8 @@ public:
     std::chrono::steady_clock::time_point next{};
     std::chrono::steady_clock::time_point login_started{};
     std::string pending_url;
+    bool system = use_system_tailscale();
+    std::chrono::steady_clock::time_point initializing_since{};
     bool browser_failed = false;
     bool open_browser = false;
     bool login_failed = false;
@@ -107,6 +119,14 @@ public:
     }
     void sign_in() {
         if (login.active()) return;
+#ifdef __APPLE__
+        if (system) {
+            // Let the official client manage sign-in and its existing preferences.
+            SDL_OpenURL("file:///Applications/Tailscale.app");
+            next = {};
+            return;
+        }
+#endif
         login_started = std::chrono::steady_clock::now();
         pending_url.clear();
         failure_message.clear();

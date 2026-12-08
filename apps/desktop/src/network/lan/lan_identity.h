@@ -17,6 +17,7 @@
 #include <vector>
 
 namespace crossdesk::lan {
+inline constexpr unsigned kDefaultDirectPort = 52888;
 struct Interface {
   std::string address;
   unsigned ipv6_index = 0;
@@ -26,7 +27,7 @@ struct Target {
   std::string address;
   // Learned from the current connection, never pinned.
   std::string device_id;
-  unsigned port = 52889;
+  unsigned port = kDefaultDirectPort;
 };
 struct DialEndpoint {
   enum Kind { IpLiteral, DnsName } kind;
@@ -34,13 +35,13 @@ struct DialEndpoint {
   unsigned port;
 };
 inline constexpr size_t kMaxDialEndpointSize = 260;
-DialEndpoint ParseDialEndpoint(const std::string& text, unsigned default_port);
+DialEndpoint ParseDialEndpoint(const std::string& text, unsigned default_port = kDefaultDirectPort);
 bool IsDnsName(std::string_view host);
 bool ValidFingerprint(const std::string& value);
 std::string CertificateFingerprint(X509* certificate);
 unsigned ParsePort(const std::string& value);
 std::pair<std::string, unsigned> ParseEndpoint(const std::string& value,
-                                               unsigned default_port);
+                                               unsigned default_port = kDefaultDirectPort);
 bool IsIpAddress(const std::string& value);
 std::string NormalizeAddress(const std::string& value);
 std::string FormatEndpoint(const std::string& address, unsigned port);
