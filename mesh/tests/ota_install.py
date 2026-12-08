@@ -55,8 +55,7 @@ if win:
                     "$ErrorActionPreference='Stop'; "
                     "$acl=New-Object System.Security.AccessControl.DirectorySecurity; "
                     "$acl.SetSecurityDescriptorSddlForm('O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'); "
-                    "[IO.Directory]::CreateDirectory($env:OTA_JOB,$acl) | Out-Null; "
-                    "(Get-Acl $env:OTA_JOB).Sddl"], env=dict(os.environ, OTA_JOB=str(job)), check=True)
+                    "[IO.Directory]::CreateDirectory($env:OTA_JOB,$acl) | Out-Null"], env=dict(os.environ, OTA_JOB=str(job)), check=True)
 else:
     job = Path(tempfile.mkdtemp()).resolve()
 shutil.copyfile(candidate, job / name)
