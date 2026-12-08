@@ -46,12 +46,19 @@ assert version() != manifest["version"] and helper.is_file()
 cache.mkdir(parents=True, exist_ok=True)
 config = cache / "config.ini"
 config.write_text("[Settings]\nenable_ip_direct=true\nconnection_mode=ip\n", encoding="utf-8")
-job = Path(tempfile.mkdtemp()).resolve()
 if win:
-    # Match the production elevated coordinator's private directory ACL.
-    subprocess.run(["icacls", str(job), "/inheritance:r", "/grant:r",
-                    "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F"], check=True)
-    subprocess.run(["icacls", str(job), "/setowner", "*S-1-5-32-544"], check=True)
+    # Match PrivateDirectory exactly, including the owner. Python's mkdtemp
+    # also grants the current user an explicit ACE on recent Windows builds.
+    import uuid
+    job = Path(os.environ["ProgramData"]) / ("WuDesk-update-" + uuid.uuid4().hex)
+    subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                    "$ErrorActionPreference='Stop'; "
+                    "$acl=New-Object System.Security.AccessControl.DirectorySecurity; "
+                    "$acl.SetSecurityDescriptorSddlForm('O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'); "
+                    "[IO.Directory]::CreateDirectory($env:OTA_JOB,$acl) | Out-Null; "
+                    "(Get-Acl $env:OTA_JOB).Sddl"], env=dict(os.environ, OTA_JOB=str(job)), check=True)
+else:
+    job = Path(tempfile.mkdtemp()).resolve()
 shutil.copyfile(candidate, job / name)
 (job / "request.json").write_text(json.dumps(dict(
     application=str(app), envelope=json.dumps(entry["update"]), restart_arguments=[])), encoding="utf-8")

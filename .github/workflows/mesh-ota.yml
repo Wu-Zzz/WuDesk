@@ -11,6 +11,10 @@ on:
       manifest:
         description: Public mesh-version.json for the candidate
         required: true
+      mac_runner:
+        type: choice
+        options: [macos-15, macos-26, xcode-27]
+        default: macos-15
       live:
         type: boolean
         description: Exercise the published release from the user interface
@@ -28,7 +32,7 @@ jobs:
       fail-fast: false
       matrix:
         platform: ${{ fromJSON(inputs.platform == 'both' && '["Windows-x64","macOS-arm64"]' || format('["{0}"]', inputs.platform)) }}
-    runs-on: ${{ matrix.platform == 'Windows-x64' && 'windows-2022' || 'xcode-27' }}
+    runs-on: ${{ matrix.platform == 'Windows-x64' && 'windows-2022' || inputs.mac_runner }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
