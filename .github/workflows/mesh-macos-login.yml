@@ -37,3 +37,23 @@ jobs:
           xcodegen generate
           xcodebuild test -project MeshLoginTest.xcodeproj -scheme MeshLoginTest \
             -destination 'platform=macOS,arch=arm64' -parallel-testing-enabled NO
+      - name: Exercise the installed app with a simulated official CLI and changing peer list
+        working-directory: mesh/tests/macos-login
+        run: |
+          set -eu
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test ! -e /Applications/Tailscale.app
+          sudo mkdir -p /Applications/Tailscale.app/Contents/MacOS
+          cli=/Applications/Tailscale.app/Contents/MacOS/Tailscale
+          printf '%s\n' '#!/bin/sh' 'test "$*" = "status --json" || exit 1' 'cat /tmp/wudesk-ci-peer-status.json' | sudo tee "$cli" >/dev/null
+          sudo chmod 755 "$cli"
+          echo '{"BackendState":"NoState","Health":["fetch control key: timeout"]}' > /tmp/wudesk-ci-peer-status.json
+          sudo installer -pkg ../../../bundle/WuDesk-macOS-arm64.pkg -target /
+          if sudo launchctl print system/local.crossdesk.mesh >/dev/null 2>&1; then exit 1; fi
+          mkdir -p "$HOME/.cache/WuDesk"
+          version=$(plutil -extract CFBundleShortVersionString raw /Applications/WuDesk.app/Contents/Info.plist)
+          printf '[Settings]\nlanguage=0\nlast_presented_release=%s\n' "$version" > "$HOME/.cache/WuDesk/config.ini"
+          sed -i '' 's/LoginTests.swift/PeerTests.swift/' project.yml
+          xcodegen generate
+          xcodebuild test -project MeshLoginTest.xcodeproj -scheme MeshLoginTest \
+            -destination 'platform=macOS,arch=arm64' -parallel-testing-enabled NO
