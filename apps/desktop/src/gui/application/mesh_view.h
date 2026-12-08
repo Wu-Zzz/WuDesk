@@ -21,7 +21,7 @@ void refresh(Client& client, Window& view) {
     };
     auto unavailable = [&] {
         replace_peers({});
-        view.set_mesh_status("无法读取内置组网服务，请检查服务是否正在运行。");
+        view.set_mesh_status("Tailscale 服务不可用，请检查服务是否正在运行。");
         view.set_mesh_can_login(false);
     };
     auto open_login = [&](const std::string& url) {
@@ -50,12 +50,13 @@ void refresh(Client& client, Window& view) {
             if (st.state == "Running") {
                 client.open_browser = false;
                 client.login_failed = false;
-                view.set_mesh_status(st.peers.empty() ? "已连接，暂时没有其他在线设备。" : "选择已开启 CrossDesk IP 直连的电脑");
+                const auto label = "Tailscale 已连接 · " + std::to_string(st.peers.size()) + " 台在线设备";
+                view.set_mesh_status(slint::SharedString(label.c_str()));
             } else if (st.state == "NeedsMachineAuth") {
                 view.set_mesh_status("请在 Tailscale 管理台批准此设备。");
             } else if (needs_login) {
                 open_login(st.auth_url);
-                const char* message = "登录后可查看在线设备。";
+                const char* message = st.state == "Stopped" ? "Tailscale 已停止" : "Tailscale 未登录";
                 if (client.login_failed)
                     message = client.failure_message.empty() ? "无法启动 Tailscale 登录命令，请确认安装完整。" : client.failure_message.c_str();
                 else if (client.browser_failed && !client.pending_url.empty())
@@ -68,7 +69,7 @@ void refresh(Client& client, Window& view) {
                     message = "正在向 Tailscale 获取登录链接…";
                 view.set_mesh_status(message);
             } else {
-                view.set_mesh_status(slint::SharedString(("组网状态：" + st.state).c_str()));
+                view.set_mesh_status(st.state == "Starting" ? "Tailscale 正在连接…" : "Tailscale 正在初始化…");
             }
         } catch (const std::exception&) { unavailable(); }
     }

@@ -413,7 +413,7 @@ import { MeshPanel, MeshPeer } from "mesh_panel.slint";
 export component MainWindow inherits Window {
     in property <bool> mesh-available;
     in-out property <bool> mesh-panel-open;
-    in property <string> mesh-status: "正在读取组网状态…";
+    in property <string> mesh-status: "正在读取 Tailscale 状态…";
     in property <bool> mesh-can-login;
     in property <[MeshPeer]> mesh-peers;
     callback mesh-refresh();
