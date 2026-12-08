@@ -1,0 +1,37 @@
+name: Verify Windows login in the browser
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Desktop build containing the Windows installer
+        required: true
+permissions:
+  actions: read
+  contents: read
+jobs:
+  login:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v6
+        with:
+          name: WuDesk-Windows-x64
+          path: bundle
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Click through WuDesk and check the browser origin
+        shell: pwsh
+        run: |
+          python -m pip install -q pywin32 pillow rapidocr-onnxruntime
+          if ($LASTEXITCODE) { throw 'UI test dependencies unavailable' }
+          $installer = Resolve-Path bundle/WuDesk-Windows-x64.exe
+          if ((Start-Process $installer '/S' -Wait -PassThru).ExitCode) { throw 'Install failed' }
+          $dir = @("$env:ProgramFiles\\WuDesk", "${env:ProgramFiles(x86)}\\WuDesk") | Where-Object { Test-Path "$_\\WuDesk.exe" } | Select-Object -First 1
+          if (!$dir) { throw 'WuDesk missing' }
+          python mesh/tests/windows_login_ui.py "$dir"
