@@ -47,6 +47,11 @@ cache.mkdir(parents=True, exist_ok=True)
 config = cache / "config.ini"
 config.write_text("[Settings]\nenable_ip_direct=true\nconnection_mode=ip\n", encoding="utf-8")
 job = Path(tempfile.mkdtemp()).resolve()
+if win:
+    # Match the production elevated coordinator's private directory ACL.
+    subprocess.run(["icacls", str(job), "/inheritance:r", "/grant:r",
+                    "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F"], check=True)
+    subprocess.run(["icacls", str(job), "/setowner", "*S-1-5-32-544"], check=True)
 shutil.copyfile(candidate, job / name)
 (job / "request.json").write_text(json.dumps(dict(
     application=str(app), envelope=json.dumps(entry["update"]), restart_arguments=[])), encoding="utf-8")
@@ -63,7 +68,9 @@ for _ in range(180):
     if (job / "ready").exists():
         break
     if proc.poll() is not None:
-        raise RuntimeError("Updater rejected candidate before installation")
+        result = job / "result.json"
+        reason = json.loads(result.read_text()).get("error") if result.exists() else proc.returncode
+        raise RuntimeError(f"Updater rejected candidate before installation: {reason}")
     time.sleep(0.5)
 else:
     raise RuntimeError("No readiness receipt")
