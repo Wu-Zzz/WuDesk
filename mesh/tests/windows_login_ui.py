@@ -1,6 +1,5 @@
 """Exercise the two real WuDesk controls on a clean Windows CI desktop."""
 import ctypes
-import json
 import os
 from pathlib import Path
 import subprocess
@@ -39,19 +38,6 @@ def find_button(ocr, window, login):
         if any(name in text for name in labels):
             return left + round(sum(x for x, _ in box) / 4), top + round(sum(y for _, y in box) / 4)
     return None
-
-
-def trace_state(app):
-    # Never log the single-use URL, credentials or screenshots.
-    result = subprocess.run([app / 'mesh-cli.exe', 'status', '--json'],
-                            capture_output=True, timeout=6)
-    if result.stdout:
-        status = json.loads(result.stdout)
-        print('Daemon:', status.get('BackendState'), 'has authorization URL:', bool(status.get('AuthURL')))
-    front = win32gui.GetForegroundWindow()
-    if front:
-        print('Foreground class:', win32gui.GetClassName(front),
-              'Tailscale page title:', 'tailscale' in win32gui.GetWindowText(front).lower())
 
 
 def check_browser():
@@ -112,10 +98,8 @@ def main():
             time.sleep(1)
         else:
             raise RuntimeError('Tailscale button not found in WuDesk')
-    for second in range(40):
+    for _ in range(45):
         time.sleep(1)
-        if second in (1, 6, 20, 39):
-            trace_state(app)
         if check_browser():
             print('The installed app opened a Tailscale HTTPS page in the foreground browser.')
             return

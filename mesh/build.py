@@ -60,13 +60,23 @@ def mac_route_overlay():
     return overlay
 
 
+def windows_proxy_overlay():
+    source = Path("net/tshttpproxy/wudesk_proxy_windows.go")
+    overlay = WORK / "windows-proxy.json"
+    overlay.write_text(json.dumps({"Replace": {
+        str((TS / source).resolve()): str((MESH / "packaging" / source.name).resolve()),
+    }}))
+    return overlay
+
+
 def network_payload(windows):
     PAYLOAD.mkdir(exist_ok=True)
     suffix = ".exe" if windows else ""
     for binary in ("tailscale", "tailscaled"):
         flags = ["-trimpath"]
-        if not windows and binary == "tailscaled":
-            flags.append("-overlay=" + str(mac_route_overlay()))
+        if binary == "tailscaled":
+            overlay = windows_proxy_overlay() if windows else mac_route_overlay()
+            flags.append("-overlay=" + str(overlay))
         run("go", "build", *flags, "-o", PAYLOAD / (binary + suffix), "./cmd/" + binary, cwd=TS)
     shutil.copyfile(TS / "LICENSE", PAYLOAD / "Tailscale-LICENSE.txt")
     if windows:
