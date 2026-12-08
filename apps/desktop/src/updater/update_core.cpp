@@ -1,4 +1,5 @@
 #include "updater/update_core.h"
+#include "updater/update_network.h"
 
 #include <app_version.h>
 #include <httplib.h>
@@ -195,6 +196,7 @@ void DownloadPackage(const Artifact& artifact, const fs::path& destination,
   std::uint64_t received = 0;
   auto fetch = [&](const char* origin, const std::string& target) {
     httplib::Client client(origin);
+    ConfigureUpdateNetwork(client, origin);
     client.set_connection_timeout(10);
     client.set_read_timeout(30);
     client.set_write_timeout(10);

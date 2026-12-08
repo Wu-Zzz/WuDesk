@@ -14,6 +14,7 @@
 #ifndef __OHOS__
 #include "updater/update_core.h"
 #include "updater/update_platform.h"
+#include "updater/update_network.h"
 #endif
 
 #include <chrono>
@@ -111,7 +112,11 @@ void ConfigureLinuxCaCerts(httplib::Client* cli) {
 }  // namespace
 
 UpdateCheckResult CheckUpdate() {
-  httplib::Client cli(std::string("https://") + kUpdateServerHost);
+  const auto origin = std::string("https://") + kUpdateServerHost;
+  httplib::Client cli(origin);
+#if defined(__APPLE__)
+  updater::ConfigureUpdateNetwork(cli, origin.c_str());
+#endif
 
   cli.set_connection_timeout(5);
   cli.set_read_timeout(5);

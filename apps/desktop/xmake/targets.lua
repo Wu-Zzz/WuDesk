@@ -651,6 +651,7 @@ function setup_targets()
             if is_os("macosx") then
                 add_files("apps/desktop/src/platform/macos/updater/*.cpp")
                 add_syslinks("proc", {public = true})
+                add_frameworks("CFNetwork", {public = true})
                 add_defines("CPPHTTPLIB_USE_CERTS_FROM_MACOSX_KEYCHAIN")
                 add_frameworks("Security", "CoreFoundation", {public = true})
             else

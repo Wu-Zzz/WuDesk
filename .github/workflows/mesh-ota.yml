@@ -1,0 +1,51 @@
+name: Verify signed WuDesk upgrades
+on:
+  workflow_dispatch:
+    inputs:
+      previous:
+        description: Desktop build with the same updater and a lower version
+        required: true
+      candidate:
+        description: Desktop build containing the signed target packages
+        required: true
+      manifest:
+        description: Public mesh-version.json for the candidate
+        required: true
+      platform:
+        type: choice
+        options: [both, Windows-x64, macOS-arm64]
+        default: both
+permissions:
+  contents: read
+  actions: read
+jobs:
+  upgrade:
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: ${{ fromJSON(inputs.platform == 'both' && '["Windows-x64","macOS-arm64"]' || format('["{0}"]', inputs.platform)) }}
+    runs-on: ${{ matrix.platform == 'Windows-x64' && 'windows-2022' || 'xcode-27' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v6
+        with:
+          name: WuDesk-${{ matrix.platform }}
+          path: previous
+          run-id: ${{ inputs.previous }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v6
+        with:
+          name: WuDesk-${{ matrix.platform }}
+          path: candidate
+          run-id: ${{ inputs.candidate }}
+          github-token: ${{ github.token }}
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Verify install, configuration and startup receipt
+        env:
+          WUDESK_MANIFEST: ${{ inputs.manifest }}
+        run: python mesh/tests/ota_install.py
