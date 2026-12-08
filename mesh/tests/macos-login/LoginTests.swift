@@ -5,7 +5,7 @@ import XCTest
 final class LoginTests: XCTestCase {
     private func clickText(_ markers: [String], in app: XCUIApplication) throws -> Bool {
         for button in app.buttons.allElementsBoundByIndex {
-            let names = [button.title, button.label, button.identifier, button.value as? String ?? ""]
+            let names = [button.title, button.label, button.value as? String ?? ""]
             if names.contains(where: { markers.contains($0.lowercased().replacingOccurrences(of: " ", with: "")) }) && button.isHittable {
                 button.click()
                 return true
@@ -65,7 +65,7 @@ final class LoginTests: XCTestCase {
         Thread.sleep(forTimeInterval: 3)
         var opened = false
         for _ in 0..<5 {
-            if try clickText(["later", "稍后", "稍後", "以后", "知道了", "gotit", "ok", "确定"], in: app) {
+            if try clickText(["later", "稍后", "稍後", "以后", "知道了", "gotit", "ok", "确定", "关闭", "close"], in: app) {
                 Thread.sleep(forTimeInterval: 0.7)
                 continue
             }
