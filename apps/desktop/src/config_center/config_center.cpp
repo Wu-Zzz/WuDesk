@@ -8,6 +8,8 @@
 #include <filesystem>
 #include <nlohmann/json.hpp>
 #include <optional>
+#include <set>
+#include <string_view>
 #include <vector>
 
 #include "SimpleIni.h"
@@ -32,7 +34,9 @@
 namespace crossdesk {
 
 struct ConfigCenter::IniStorage : CSimpleIniA {
+  SlintBackendPreference slint_backend = SlintBackendPreference::automatic;
   std::vector<StartingBitrateCorrection> invalid_start_bitrates;
+  std::set<std::string> clipboard_disabled_devices;
   nlohmann::json stream_window_sizes = nlohmann::json::object();
 };
 
@@ -41,10 +45,12 @@ namespace {
 std::optional<ConfigCenter::VIDEO_ENCODE_FORMAT> VideoFormatFromSetting(long value) {
   using Format = ConfigCenter::VIDEO_ENCODE_FORMAT;
   switch (value) {
-    case 0:  // Former H.264 setting and current automatic mode.
-    case 2:  // Former H.265 setting.
-      return Format::H264_H265;
-    case 1:
+    case 0:  // Combined H.264/H.265 in the previous release.
+    case static_cast<long>(Format::H265):
+      return Format::H265;
+    case static_cast<long>(Format::H264):
+      return Format::H264;
+    case static_cast<long>(Format::AV1):
       return Format::AV1;
     default:
       return std::nullopt;
@@ -123,12 +129,19 @@ int ConfigCenter::Load(LoadMode mode) {
       // restrictions or overwrite the user's settings with default values.
       trusted_devices_only_.store(true);
       ip_direct_only_.store(true);
-      LOG_ERROR("Cannot read existing configuration; disabling ID connections and restricting LAN access");
+      clipboard_sync_enabled_.store(false);
+      LOG_ERROR("Cannot read existing configuration; disabling ID connections and clipboard sync and restricting LAN access");
       return -1;
     }
     if (mode == LoadMode::RepairFile) Save();
     return -1;
   }
+
+  const std::string_view backend = ini_->GetValue(section_, "slint_backend", "auto");
+  const auto selected = std::find(kSlintBackendNames.begin(), kSlintBackendNames.end(), backend);
+  ini_->slint_backend = selected == kSlintBackendNames.end()
+      ? SlintBackendPreference::automatic
+      : static_cast<SlintBackendPreference>(selected - kSlintBackendNames.begin());
 
   bool persist_config_migration = false;
   // Hardware codecs are always preferred, with software fallback in MiniRTC.
@@ -160,7 +173,7 @@ int ConfigCenter::Load(LoadMode mode) {
           ? CONNECTION_MODE::DIRECT_IP
           : CONNECTION_MODE::DEVICE_ID;
 
-  // Capture always follows DXGI -> WGC -> GDI; discard old forced choices.
+  // Windows selects the capture backend automatically; discard old forced choices.
   persist_config_migration |= ini_->Delete(section_, "screen_capture_method");
 
   desktop_realtime_rate_control_.store(ini_->GetBoolValue(
@@ -170,7 +183,11 @@ int ConfigCenter::Load(LoadMode mode) {
     persist_config_migration = true;
   }
   const long codec = ini_->GetLongValue(section_, "video_encode_format", 0);
-  video_encode_format_ = VideoFormatFromSetting(codec).value_or(VIDEO_ENCODE_FORMAT::H264_H265);
+  video_encode_format_ = VideoFormatFromSetting(codec).value_or(VIDEO_ENCODE_FORMAT::H265);
+  if (codec != static_cast<long>(video_encode_format_)) {
+    ini_->SetLongValue(section_, "video_encode_format", static_cast<long>(video_encode_format_));
+    persist_config_migration = true;
+  }
 
   const char* turn_mode_value = ini_->GetValue(section_, "turn_mode", nullptr);
   if (turn_mode_value != nullptr && strlen(turn_mode_value) > 0) {
@@ -224,6 +241,13 @@ int ConfigCenter::Load(LoadMode mode) {
   enable_self_hosted_ =
       ini_->GetBoolValue(section_, "enable_self_hosted", enable_self_hosted_);
 
+  const std::string proxy = ini_->GetValue(section_, "signaling_proxy", "");
+  // Preserve an invalid manual setting for correction. Peer creation rejects it
+  // rather than silently making a direct connection.
+  const auto normalized_proxy = NormalizeSignalingProxy(proxy);
+  signaling_proxy_valid_ = normalized_proxy.has_value();
+  if (!signaling_proxy_valid_) LOG_WARN("Invalid signaling_proxy setting; ID login requires a valid proxy or an empty setting");
+  signaling_proxy_ = normalized_proxy.value_or(proxy);
   const char* signal_server_host_value =
       ini_->GetValue(section_, "signal_server_host", nullptr);
   if (signal_server_host_value != nullptr &&
@@ -250,8 +274,23 @@ int ConfigCenter::Load(LoadMode mode) {
       ini_->GetBoolValue(section_, "privacy_local_unlock_allowed", true));
 #ifdef __APPLE__
   auto_virtual_display_.store(ini_->GetBoolValue(section_, "auto_virtual_display", true));
+  macos_immersive_fullscreen_.store(ini_->GetBoolValue(section_, "macos_immersive_fullscreen", true));
 #endif
-  privacy_black_screen_.store(ini_->GetBoolValue(section_, "privacy_black_screen", false));
+#if defined(_WIN32) || defined(__APPLE__)
+  // Older versions allowed both switches to be set. Display-off took precedence.
+  // Preserve the saved mode even if it is unavailable on this architecture.
+  // Switching to physical display-off requires the user's explicit selection.
+  auto privacy_mode = kPrivacyScreenModes[0];
+  if (ini_->GetBoolValue(section_, "privacy_display_off", false))
+    privacy_mode = PrivacyScreenMode::display_off;
+  else if (ini_->GetBoolValue(section_, "privacy_black_screen", false))
+    privacy_mode = PrivacyScreenMode::black;
+  privacy_screen_mode_.store(privacy_mode);
+#elif defined(__linux__) && !defined(__OHOS__)
+  persist_config_migration |= ini_->Delete(section_, "privacy_black_screen");
+  persist_config_migration |= ini_->Delete(section_, "privacy_display_off");
+#endif
+  mute_local_audio_.store(ini_->GetBoolValue(section_, "mute_local_audio", false));
   lock_on_disconnect_.store(
       ini_->GetBoolValue(section_, "lock_on_disconnect", false));
   trusted_devices_only_.store(
@@ -261,6 +300,15 @@ int ConfigCenter::Load(LoadMode mode) {
       ini_->GetBoolValue(section_, "save_remote_previews", true));
   pause_video_when_minimized_.store(
       ini_->GetBoolValue(section_, "pause_video_when_minimized", true));
+  use_remote_cursor_.store(ini_->GetBoolValue(section_, "use_remote_cursor", true));
+  clipboard_sync_enabled_.store(ini_->GetBoolValue(section_, "clipboard_sync_enabled", true));
+  ini_->clipboard_disabled_devices.clear();
+  const auto disabled_devices = nlohmann::json::parse(
+      ini_->GetValue(section_, "clipboard_disabled_devices", "[]"), nullptr, false);
+  if (disabled_devices.is_array()) {
+    for (const auto& device : disabled_devices)
+      if (device.is_string()) ini_->clipboard_disabled_devices.insert(device.get<std::string>());
+  }
   swap_macos_ctrl_cmd_.store(
       ini_->GetBoolValue(section_, "swap_macos_ctrl_cmd", false));
   auto read_sensitivity = [&](const char* key) {
@@ -361,6 +409,7 @@ int ConfigCenter::StoreValues(
 }
 
 int ConfigCenter::Save() {
+  ini_->SetValue(section_, "slint_backend", SlintBackendName(GetSlintBackend()));
   ini_->SetLongValue(section_, "language", LanguageSettingValue(language_));
   ini_->SetValue(section_, "connection_mode",
                 connection_mode_ == CONNECTION_MODE::DIRECT_IP ? "ip" : "id");
@@ -379,6 +428,8 @@ int ConfigCenter::Save() {
   ini_->SetBoolValue(section_, "enable_srtp", true);
   ini_->SetBoolValue(section_, "enable_self_hosted", enable_self_hosted_);
 
+  ini_->SetValue(section_, "signaling_proxy", signaling_proxy_.c_str());
+
   // only save when self hosted
   if (enable_self_hosted_) {
     ini_->SetValue(section_, "signal_server_host", signal_server_host_.c_str());
@@ -394,14 +445,22 @@ int ConfigCenter::Save() {
                     privacy_local_unlock_allowed_.load());
 #ifdef __APPLE__
   ini_->SetBoolValue(section_, "auto_virtual_display", auto_virtual_display_.load());
+  ini_->SetBoolValue(section_, "macos_immersive_fullscreen", macos_immersive_fullscreen_.load());
 #endif
-  ini_->SetBoolValue(section_, "privacy_black_screen", privacy_black_screen_.load());
+#if defined(_WIN32) || defined(__APPLE__)
+  const auto privacy_mode = GetPrivacyScreenMode();
+  ini_->SetBoolValue(section_, "privacy_black_screen", privacy_mode == PrivacyScreenMode::black);
+  ini_->SetBoolValue(section_, "privacy_display_off", privacy_mode == PrivacyScreenMode::display_off);
+#endif
+  ini_->SetBoolValue(section_, "mute_local_audio", mute_local_audio_.load());
   ini_->SetBoolValue(section_, "lock_on_disconnect", lock_on_disconnect_.load());
   ini_->SetBoolValue(section_, "trusted_devices_only", trusted_devices_only_.load());
   ini_->SetBoolValue(section_, "save_remote_previews",
                     save_remote_previews_.load());
   ini_->SetBoolValue(section_, "pause_video_when_minimized",
                     pause_video_when_minimized_.load());
+  ini_->SetBoolValue(section_, "use_remote_cursor", use_remote_cursor_.load());
+  ini_->SetBoolValue(section_, "clipboard_sync_enabled", clipboard_sync_enabled_.load());
   ini_->SetBoolValue(section_, "swap_macos_ctrl_cmd",
                     swap_macos_ctrl_cmd_.load());
   ini_->SetLongValue(section_, "mouse_sensitivity_percent", GetMouseSensitivityPercent());
@@ -421,11 +480,13 @@ int ConfigCenter::Save() {
   return 0;
 }
 
-std::string ConfigCenter::ExportSharedHostConfig(std::optional<bool> ip_only) const {
+std::string ConfigCenter::ExportSharedHostConfig(std::optional<bool> ip_only,
+                                                 std::optional<bool> enable_ip) const {
   CSimpleIniA host;
   host.SetUnicode(true);
   host.SetLongValue(section_, "shared_identity_config_version", 1);
   host.SetBoolValue(section_, "enable_self_hosted", enable_self_hosted_);
+  host.SetValue(section_, "signaling_proxy", signaling_proxy_.c_str());
   host.SetValue(section_, "signal_server_host", signal_server_host_.c_str());
   host.SetLongValue(section_, "signal_server_port", signal_server_port_);
   host.SetLongValue(section_, "turn_mode", static_cast<long>(turn_mode_));
@@ -442,7 +503,8 @@ std::string ConfigCenter::ExportSharedHostConfig(std::optional<bool> ip_only) co
   host.SetBoolValue(section_, "lock_on_disconnect", lock_on_disconnect_.load());
   host.SetBoolValue(section_, "enable_privacy_screen", false);
   host.SetBoolValue(section_, "save_remote_previews", false);
-  host.SetBoolValue(section_, "enable_ip_direct", false);
+  host.SetBoolValue(section_, "enable_ip_direct", enable_ip.value_or(enable_ip_direct_));
+  host.SetBoolValue(section_, "shared_lan_policy", true);
   host.SetBoolValue(section_, "ip_direct_only", ip_only.value_or(IsIpDirectOnly()));
   std::string contents;
   host.Save(contents);
@@ -450,7 +512,7 @@ std::string ConfigCenter::ExportSharedHostConfig(std::optional<bool> ip_only) co
 }
 
 int ConfigCenter::ApplySharedHostConfig(const std::string& contents, bool* save_failed,
-                                        bool import_ip_policy) {
+                                        bool import_ip_policy, bool apply_lan_availability) {
   if (save_failed) *save_failed = false;
   CSimpleIniA host;
   host.SetUnicode(true);
@@ -460,7 +522,13 @@ int ConfigCenter::ApplySharedHostConfig(const std::string& contents, bool* save_
   // snapshots cannot re-enable ID behind the separate policy handshake.
   const bool ip_only = import_ip_policy
       ? host.GetBoolValue(section_, "ip_direct_only", false) : IsIpDirectOnly();
+  // Older hosts hardcoded enable_ip_direct=false for their headless copy.
+  const bool enable_ip = (import_ip_policy || apply_lan_availability) &&
+      host.GetBoolValue(section_, "shared_lan_policy", false)
+      ? host.GetBoolValue(section_, "enable_ip_direct", false) : enable_ip_direct_;
   const bool self_hosted = host.GetBoolValue(section_, "enable_self_hosted", false);
+  const auto proxy = NormalizeSignalingProxy(host.GetValue(section_, "signaling_proxy", ""));
+  if (!proxy) return -1;
   const std::string server = host.GetValue(section_, "signal_server_host", "");
   const long port = host.GetLongValue(section_, "signal_server_port", 0);
   const long turn = host.GetLongValue(section_, "turn_mode", static_cast<long>(turn_mode_));
@@ -481,8 +549,10 @@ int ConfigCenter::ApplySharedHostConfig(const std::string& contents, bool* save_
   if (!IsValidTurnModeValue(turn) || !format ||
       (self_hosted && (port < 1 || port > 65535 ||
        MiniRtcParseSignalServerAddress(server.data(), server.size(), &address) != 0))) return -1;
-  if (StoreValues({{"ip_direct_only", ip_only ? "true" : "false"},
+  if (StoreValues({{"enable_ip_direct", enable_ip ? "true" : "false"},
+                   {"ip_direct_only", ip_only ? "true" : "false"},
                    {"enable_self_hosted", self_hosted ? "true" : "false"},
+                   {"signaling_proxy", *proxy},
                    {"signal_server_host", server}, {"signal_server_port", std::to_string(port)},
                    {"turn_mode", std::to_string(turn)}, {"video_encode_format", std::to_string(static_cast<int>(*format))},
                    {"desktop_realtime_rate_control", realtime_rc ? "true" : "false"},
@@ -496,7 +566,10 @@ int ConfigCenter::ApplySharedHostConfig(const std::string& contents, bool* save_
     return -1;
   }
   ip_direct_only_ = ip_only;
+  enable_ip_direct_ = enable_ip;
   enable_self_hosted_ = self_hosted;
+  signaling_proxy_ = *proxy;
+  signaling_proxy_valid_ = true;
   signal_server_host_ = server;
   signal_server_port_ = static_cast<int>(port);
   turn_mode_ = static_cast<TURN_MODE>(turn);
@@ -512,6 +585,14 @@ int ConfigCenter::ApplySharedHostConfig(const std::string& contents, bool* save_
 
 // setters
 
+int ConfigCenter::SetSlintBackend(SlintBackendPreference backend) {
+  if (static_cast<unsigned>(backend) >= kSlintBackendNames.size()) return -1;
+  if (backend == GetSlintBackend()) return 0;
+  if (StoreValues({{"slint_backend", SlintBackendName(backend)}}) != 0) return -1;
+  ini_->slint_backend = backend;
+  return 0;
+}
+
 int ConfigCenter::SetLanguage(LANGUAGE language) {
   const int value = static_cast<int>(language);
   if (value < 0 || value > static_cast<int>(LANGUAGE::SYSTEM)) return -1;
@@ -524,7 +605,7 @@ int ConfigCenter::SetConnectionMode(CONNECTION_MODE mode) {
   if (mode != CONNECTION_MODE::DEVICE_ID && mode != CONNECTION_MODE::DIRECT_IP) {
     return -1;
   }
-  if (mode == CONNECTION_MODE::DIRECT_IP && !enable_ip_direct_) return -1;
+  if (mode == CONNECTION_MODE::DIRECT_IP && !IsIpDirectEnabled()) return -1;
   if (mode == CONNECTION_MODE::DEVICE_ID && ip_direct_only_) return -1;
   if (mode == connection_mode_) return 0;
   if (StoreValues({{"connection_mode",
@@ -535,34 +616,27 @@ int ConfigCenter::SetConnectionMode(CONNECTION_MODE mode) {
   return 0;
 }
 
-int ConfigCenter::SetIpDirectEnabled(bool enabled) {
-  if (enabled == enable_ip_direct_) return 0;
-  if (!enabled && ip_direct_only_) return -1;
-  const auto mode = enabled ? connection_mode_ : CONNECTION_MODE::DEVICE_ID;
-  // Persist availability and the fallback mode together, so a failed save
-  // leaves both the current runtime and the next launch unchanged.
-  if (StoreValues({{"enable_ip_direct", enabled ? "true" : "false"},
-                   {"connection_mode", mode == CONNECTION_MODE::DIRECT_IP
-                                           ? "ip" : "id"}}) != 0)
+int ConfigCenter::SetNetworkAccess(bool enable_ip, bool ip_only) {
+  if (enable_ip == enable_ip_direct_ && ip_only == ip_direct_only_) return 0;
+  const auto mode = enable_ip ? connection_mode_ : CONNECTION_MODE::DEVICE_ID;
+  if (StoreValues({{"enable_ip_direct", enable_ip ? "true" : "false"},
+                   {"ip_direct_only", ip_only ? "true" : "false"},
+                   {"connection_mode", mode == CONNECTION_MODE::DIRECT_IP ? "ip" : "id"}}) != 0)
     return -1;
-  enable_ip_direct_ = enabled;
+  enable_ip_direct_ = enable_ip;
+  ip_direct_only_ = ip_only;
   connection_mode_ = mode;
   return 0;
 }
 
-int ConfigCenter::SetIpDirectOnly(bool enabled) {
-  if (enabled == ip_direct_only_) return 0;
-  if (StoreValues({{"ip_direct_only", enabled ? "true" : "false"}}) != 0) return -1;
-  ip_direct_only_ = enabled;
-  return 0;
-}
-
-int ConfigCenter::MirrorHostIpPolicy(bool only) {
+int ConfigCenter::MirrorHostIpPolicy(bool only, std::optional<bool> enable_ip) {
   // RTC callbacks immediately follow the protected machine snapshot. Retry a
   // failed user-cache write on later heartbeats, even if live policy matches.
-  UsePersistedHostIpPolicy(only);
-  if (ini_->GetBoolValue(section_, "ip_direct_only", false) == only) return 0;
-  return StoreValues({{"ip_direct_only", only ? "true" : "false"}});
+  UsePersistedHostIpPolicy(only, enable_ip);
+  if (ini_->GetBoolValue(section_, "ip_direct_only", false) == only &&
+      ini_->GetBoolValue(section_, "enable_ip_direct", true) == enable_ip_direct_) return 0;
+  return StoreValues({{"ip_direct_only", only ? "true" : "false"},
+                      {"enable_ip_direct", enable_ip_direct_ ? "true" : "false"}});
 }
 
 int ConfigCenter::SetDesktopRealtimeRateControl(bool enabled) {
@@ -573,7 +647,8 @@ int ConfigCenter::SetDesktopRealtimeRateControl(bool enabled) {
 }
 
 int ConfigCenter::SetVideoEncodeFormat(VIDEO_ENCODE_FORMAT format) {
-  if (format != VIDEO_ENCODE_FORMAT::H264_H265 && format != VIDEO_ENCODE_FORMAT::AV1) return -1;
+  if (std::find(kVideoEncodeFormats.begin(), kVideoEncodeFormats.end(), format) ==
+      kVideoEncodeFormats.end()) return -1;
   if (StoreValues({{"video_encode_format", std::to_string(static_cast<int>(format))}}) != 0) return -1;
   video_encode_format_ = format;
   return 0;
@@ -594,6 +669,23 @@ int ConfigCenter::SetForceRelay(bool force_relay) {
   // Use TURN/UDP by default, preserving an explicitly configured TCP relay.
   return SetTurnMode(turn_mode_ == TURN_MODE::FORCE_TCP ? TURN_MODE::FORCE_TCP
                                                      : TURN_MODE::FORCE_UDP);
+}
+
+std::optional<std::string> ConfigCenter::NormalizeSignalingProxy(const std::string& proxy) {
+  char url[MiniRtcSignalingProxyCapacity];
+  if (MiniRtcNormalizeSignalingProxy(proxy.data(), proxy.size(), url, sizeof(url)) != 0)
+    return std::nullopt;
+  return std::string(url);
+}
+
+int ConfigCenter::SetSignalingProxy(const std::string& proxy) {
+  const auto url = NormalizeSignalingProxy(proxy);
+  if (!url) return -1;
+  if (*url == signaling_proxy_) return 0;
+  if (StoreValues({{"signaling_proxy", *url}}) != 0) return -1;
+  signaling_proxy_ = *url;
+  signaling_proxy_valid_ = true;
+  return 0;
 }
 
 int ConfigCenter::SetServerHost(const std::string& host) {
@@ -667,15 +759,19 @@ bool ConfigCenter::MigrateAutostartFromFile(const std::string& config_path,
 }
 #endif
 
-int ConfigCenter::SetAutostart(bool enabled) {
 #ifdef _WIN32
+int ConfigCenter::SetAutostart(bool enabled, std::string& error,
+                               const std::function<bool(std::string&)>& attach_gui) {
+  error.clear();
   // System registration determines success; INI only mirrors the last
   // successfully applied preference. Unsupported builds never touch services.
   if (!SupportsServiceAutostart()) {
-    if (enabled) return -1;
-  } else if (!ServiceAutostartMatches(enabled)) {
-    std::string error;
-    if (!SetServiceAutostart(enabled, error)) {
+    if (enabled) {
+      error = "Unattended startup requires the installed Release build";
+      return -1;
+    }
+  } else if (attach_gui || !ServiceAutostartMatches(enabled)) {
+    if (!SetServiceAutostart(enabled, error, attach_gui)) {
       LOG_ERROR("Cannot configure autostart: {}", error);
       return -1;
     }
@@ -686,6 +782,13 @@ int ConfigCenter::SetAutostart(bool enabled) {
   // so a later settings save can persist them. Never roll back the service.
   CommitIni(true);
   return 0;
+}
+#endif
+
+int ConfigCenter::SetAutostart(bool enabled) {
+#ifdef _WIN32
+  std::string error;
+  return SetAutostart(enabled, error);
 #else
   const bool previous = IsAutostartEnabled("WuDesk");
   const auto configure = [](bool value) {
@@ -774,14 +877,26 @@ int ConfigCenter::SetAutoVirtualDisplay(bool enabled) {
   auto_virtual_display_.store(enabled);
   return 0;
 }
-#endif
 
-int ConfigCenter::SetPrivacyBlackScreen(bool enabled) {
-  if (privacy_black_screen_.load() == enabled) return 0;
-  if (StoreValues({{"privacy_black_screen", enabled ? "true" : "false"}}) != 0) return -1;
-  privacy_black_screen_.store(enabled);
+int ConfigCenter::SetMacosImmersiveFullscreen(bool enabled) {
+  if (macos_immersive_fullscreen_.load() == enabled) return 0;
+  if (StoreValues({{"macos_immersive_fullscreen", enabled ? "true" : "false"}}) != 0) return -1;
+  macos_immersive_fullscreen_.store(enabled);
   return 0;
 }
+#endif
+
+#if defined(_WIN32) || defined(__APPLE__)
+int ConfigCenter::SetPrivacyScreenMode(PrivacyScreenMode mode) {
+  if (GetPrivacyScreenMode() == mode) return 0;
+  if (!IsPrivacyScreenModeSupported(mode)) return -1;
+  if (StoreValues({{"privacy_black_screen", mode == PrivacyScreenMode::black ? "true" : "false"},
+                   {"privacy_display_off", mode == PrivacyScreenMode::display_off ? "true" : "false"}}) != 0)
+    return -1;
+  privacy_screen_mode_.store(mode);
+  return 0;
+}
+#endif
 
 int ConfigCenter::SetTrustedDevicesOnly(bool enabled) {
   if (StoreValues({{"trusted_devices_only", enabled ? "true" : "false"}}) != 0) return -1;
@@ -789,6 +904,13 @@ int ConfigCenter::SetTrustedDevicesOnly(bool enabled) {
   return 0;
 }
 bool ConfigCenter::IsTrustedDevicesOnly() const { return trusted_devices_only_.load(); }
+
+int ConfigCenter::SetMuteLocalAudio(bool enabled) {
+  if (mute_local_audio_.load() == enabled) return 0;
+  if (StoreValues({{"mute_local_audio", enabled ? "true" : "false"}}) != 0) return -1;
+  mute_local_audio_.store(enabled);
+  return 0;
+}
 
 int ConfigCenter::SetLockOnDisconnect(bool enabled) {
   if (StoreValues({{"lock_on_disconnect", enabled ? "true" : "false"}}) != 0)
@@ -823,6 +945,36 @@ int ConfigCenter::SetPauseVideoWhenMinimized(bool enabled) {
 
 bool ConfigCenter::IsPauseVideoWhenMinimized() const {
   return pause_video_when_minimized_.load();
+}
+
+int ConfigCenter::SetUseRemoteCursor(bool enabled) {
+  if (UseRemoteCursor() == enabled) return 0;
+  if (StoreValues({{"use_remote_cursor", enabled ? "true" : "false"}}) != 0) return -1;
+  use_remote_cursor_.store(enabled);
+  return 0;
+}
+
+int ConfigCenter::SetClipboardSyncEnabled(bool enabled) {
+  if (IsClipboardSyncEnabled() == enabled) return 0;
+  if (StoreValues({{"clipboard_sync_enabled", enabled ? "true" : "false"}}) != 0) return -1;
+  clipboard_sync_enabled_.store(enabled);
+  return 0;
+}
+
+bool ConfigCenter::IsDeviceClipboardSyncEnabled(const std::string& device) const {
+  return ini_->clipboard_disabled_devices.count(device) == 0;
+}
+
+int ConfigCenter::SetDeviceClipboardSyncEnabled(const std::string& device, bool enabled) {
+  if (device.empty()) return -1;
+  if (enabled == IsDeviceClipboardSyncEnabled(device)) return 0;
+  auto disabled = ini_->clipboard_disabled_devices;
+  if (enabled) disabled.erase(device);
+  else disabled.insert(device);
+  if (StoreValues({{"clipboard_disabled_devices", nlohmann::json(disabled).dump()}}) != 0)
+    return -1;
+  ini_->clipboard_disabled_devices = std::move(disabled);
+  return 0;
 }
 
 int ConfigCenter::SetSwapMacosCtrlCmd(bool enabled) {
@@ -905,22 +1057,38 @@ int ConfigCenter::SetLastPresentedRelease(const std::string& version) {
 
 // getters
 
+SlintBackendPreference ConfigCenter::GetSlintBackend() const {
+  return ini_->slint_backend;
+}
+
 ConfigCenter::LANGUAGE ConfigCenter::GetLanguage() const { return language_; }
 
 ConfigCenter::CONNECTION_MODE ConfigCenter::GetConnectionMode() const {
-  return ip_direct_only_ && enable_ip_direct_ ? CONNECTION_MODE::DIRECT_IP
-                                              : connection_mode_;
+  if (ip_direct_only_) return CONNECTION_MODE::DIRECT_IP;
+  return enable_ip_direct_ ? connection_mode_ : CONNECTION_MODE::DEVICE_ID;
 }
 
-bool ConfigCenter::IsIpDirectEnabled() const { return enable_ip_direct_; }
+bool ConfigCenter::IsIpDirectEnabled() const {
+  // Keep LAN available until the Windows host acknowledges leaving IP-only.
+  return ip_direct_only_ || enable_ip_direct_;
+}
 
 ConfigCenter::VIDEO_ENCODE_FORMAT ConfigCenter::GetVideoEncodeFormat() const {
   return video_encode_format_;
 }
 
+int ConfigCenter::GetVideoEncodeFormatIndex() const {
+  return static_cast<int>(std::find(kVideoEncodeFormats.begin(), kVideoEncodeFormats.end(),
+                                    video_encode_format_) - kVideoEncodeFormats.begin());
+}
+
 MiniRtcVideoCodec ConfigCenter::GetPreferredVideoCodec() const {
-  return video_encode_format_ == VIDEO_ENCODE_FORMAT::AV1 ? MiniRtcVideoCodec::AV1
-                                                         : MiniRtcVideoCodec::H265;
+  switch (video_encode_format_) {
+    case VIDEO_ENCODE_FORMAT::H264: return MiniRtcVideoCodec::H264Only;
+    case VIDEO_ENCODE_FORMAT::AV1: return MiniRtcVideoCodec::AV1;
+    case VIDEO_ENCODE_FORMAT::H265: return MiniRtcVideoCodec::H265;
+  }
+  return MiniRtcVideoCodec::H265;
 }
 
 ConfigCenter::TURN_MODE ConfigCenter::GetTurnMode() const {

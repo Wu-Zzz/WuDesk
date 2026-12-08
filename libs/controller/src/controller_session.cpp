@@ -91,7 +91,9 @@ MiniRtcParams ControllerSession::Parameters() {
                 options_.log_directory.c_str());
   p.signal_server_port = options_.port;
   p.hardware_acceleration = options_.hardware_acceleration;
+#if !defined(__OHOS__)
   p.native_video_output = true;
+#endif
   p.av1_encoding = false;
   p.turn_mode = MiniRtcTurnAutoUdpTcp;
   p.enable_srtp = true;
@@ -280,7 +282,7 @@ void ControllerSession::Tick() {
       if (!j.is_object())
         continue;
       if (j.value("type", json{}) == "file_browser") {
-        if (files_) files_->Message(std::move(j));
+        if (files_) files_->Message(std::move(j), host_platform_);
         continue;
       }
       if (j.value("type", json{}) == "automation_result" &&

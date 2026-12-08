@@ -5,11 +5,11 @@
 #include <web_clipboard_protocol.h>
 #include <algorithm>
 #include <string_view>
-#include <tuple>
 #include <utility>
 
 #include "interactive_desktop.h"
 #include "service_host.h"
+#include "signal_server_settings.h"
 #include "localization.h"
 #include "rd_log.h"
 #include "platform/windows/screen_capturer/dxgi_cursor_state.h"
@@ -23,10 +23,6 @@ Json DeviceInfo(const TrustedDevices::Device& device) {
 TrustedDevices::Device ReadDevice(const Json& message) {
   return {message.at("key").get<std::string>(), message.at("name").get<std::string>(),
           message.at("device").get<std::string>()};
-}
-auto ServerSettings(const ConfigCenter& config) {
-  return std::tuple(config.IsSelfHosted(), config.GetSignalServerHost(),
-                    config.GetSignalServerPort());
 }
 }  // namespace
 
@@ -112,6 +108,7 @@ void GuiRuntime::PublishLocalHostStatus() {
       {"controllers", std::move(controllers)},
       {"capture", screen_capturer_is_started_ && host_capture_tick_ != 0 &&
                   SDL_GetTicks() - host_capture_tick_.load() < 2000},
+      {"privacy_virtual_frame", privacy_.DisplayOffFrameTime()},
       {"cursor_owned", devices_.OwnsNativeCursor()},
       {"password_pending", password_pending}, {"identity_rejected", CanRegisterDevice()}};
   // Settings/trust mutations invalidate this profile; reattachment sends a
@@ -120,6 +117,7 @@ void GuiRuntime::PublishLocalHostStatus() {
   // A JSON null is an explicit transition; an absent field identifies older hosts.
   status["ip_direct_only"] = IdConnectionsAllowed() ? Json(false)
       : IdConnectionsStopped() ? Json(true) : Json(nullptr);
+  status["ip_direct_enabled"] = config_center_->IsIpDirectEnabled();
   status["ip_cleanup_failed"] = IdPeerCleanupFailed();
   const bool refresh_profile = local_host_profile_dirty_.exchange(false);
   if (refresh_profile) {
@@ -224,6 +222,8 @@ void GuiApplication::TickLocalHost() {
         if (op == "attached" || op == "hello" || op == "detached") {
           local_gui_ready_ = op != "detached";
           if (op == "detached") {
+            frontend_auto_display_off_ = false;
+            frontend_preparing_display_off_ = false;
             std::string id;
             uint32_t request;
             {
@@ -236,6 +236,8 @@ void GuiApplication::TickLocalHost() {
             devices_.SetNativeCursorPolicy(true, true);
           }
           if (op == "hello") {
+            frontend_auto_display_off_ = message.value("privacy_display_off", false) &&
+                                         message.value("privacy_on_connect", false);
             devices_.SetNativeCursorPolicy(message.value("privacy_on_connect", true),
                 message.value("privacy_requested", true));
           }
@@ -247,6 +249,7 @@ void GuiApplication::TickLocalHost() {
         }
         if (!local_gui_ready_) continue;
         if (op == "privacy_cursor") {
+          frontend_preparing_display_off_ = message.value("preparing_display_off", false);
           if (message.contains("requested"))
             devices_.SetNativeCursorPolicy(host_cursor_default_, message.at("requested").get<bool>());
           const bool hidden = message.at("hidden").get<bool>();
@@ -319,33 +322,39 @@ void GuiApplication::TickLocalHost() {
         } else if (op == "ip_policy") {
           const bool only = message.at("only").get<bool>();
           const auto request = message.at("request").get<uint64_t>();
+          const auto enable_ip = message.contains("enable_ip")
+              ? std::optional(message.at("enable_ip").get<bool>()) : std::nullopt;
           std::string diagnostic;
-          if (config_center_->IsIpDirectOnly() != only) {
+          if (config_center_->IsIpDirectOnly() != only ||
+              (enable_ip && *enable_ip != config_center_->IsIpDirectEnabled())) {
             // Restart reads this SYSTEM-owned snapshot, not the GUI cache or
             // the host's materialized config.ini. Persist before disabling or
             // allowing signaling and never let a queued config overwrite it.
-            if (!shared_identity_->Publish(config_center_->ExportSharedHostConfig(only),
+            if (!shared_identity_->Publish(config_center_->ExportSharedHostConfig(only, enable_ip),
                                            diagnostic)) {
               LOG_ERROR("Cannot save the host IP policy: {}", diagnostic);
               if (!local_host_->Send({{"op", "ip_policy_rejected"}, {"request", request}}))
                 local_host_->Reconnect();
               continue;
             }
-            config_center_->UsePersistedHostIpPolicy(only);
+            config_center_->UsePersistedHostIpPolicy(only, enable_ip);
             if (only) StopIdConnections();
             local_host_profile_dirty_ = true;
           }
           PublishLocalHostStatus();
         } else if (op == "config") {
           const auto previous = config_center_->ExportSharedHostConfig();
-          const auto server = ServerSettings(*config_center_);
-          bool ok = config_center_->ApplySharedHostConfig(message.at("config")) == 0;
-          const bool reconnect = server != ServerSettings(*config_center_);
+          const auto server = GetSignalingRoute(*config_center_);
+          const bool apply_lan = !message.value("keep_lan_policy", false);
+          bool ok = config_center_->ApplySharedHostConfig(message.at("config"), nullptr, false, apply_lan) == 0;
+          const bool reconnect = server != GetSignalingRoute(*config_center_);
           if (ok && reconnect && HasActiveSession()) {
-            config_center_->ApplySharedHostConfig(previous);
+            config_center_->ApplySharedHostConfig(previous, nullptr, false, true);
             ok = false;
           }
           if (ok) {
+            frontend_auto_display_off_ = message.value("privacy_display_off", false) &&
+                                         message.value("privacy_on_connect", false);
             devices_.SetNativeCursorPolicy(message.value("privacy_on_connect", true),
                                            host_cursor_preference_);
             ok = PublishSharedIdentity(true);
@@ -362,7 +371,7 @@ void GuiApplication::TickLocalHost() {
           const auto turn = message.at("turn").get<int>();
           const int codec = message.value("codec", message.value("av1", false) ? 1 : 0);
           if (peer_ && turn >= 0 && turn <= 3 && codec >= 0 &&
-              codec <= static_cast<int>(MiniRtcVideoCodec::H265)) {
+              codec <= static_cast<int>(MiniRtcVideoCodec::H264Only)) {
             MiniRtcConnectionParams params{};
             params.video_codec = static_cast<MiniRtcVideoCodec>(codec);
             params.hardware_acceleration = message.value("hardware_acceleration", true);
@@ -411,12 +420,14 @@ void GuiApplication::TickLocalHost() {
         local_config_sent_ = false;
         local_cursor_hidden_sent_.reset();
         local_cursor_request_sent_.reset();
+        local_display_off_pending_sent_.reset();
         local_cursor_policy_ready_ = false;
       }
       if (op == "attached") {
         LOG_INFO("GUI connected to the persistent host channel");
         local_host_->Send({{"op", "hello"},
             {"privacy_on_connect", config_center_->IsEnablePrivacyScreen()},
+            {"privacy_display_off", config_center_->GetPrivacyScreenMode() == PrivacyScreenMode::display_off},
             {"privacy_requested", privacy_.Requested() || config_center_->IsEnablePrivacyScreen()}});
         if (local_reconnect_on_attach_ && GetTickCount64() < local_reconnect_deadline_)
           local_reconnect_on_attach_ = !local_host_->Send(
@@ -446,6 +457,7 @@ void GuiApplication::TickLocalHost() {
         // settings request is pending. Detach/attach clears this snapshot.
         local_host_status_.Merge(message);
         const auto& status = local_host_status_.values;
+        privacy_.NoteHostDisplayOffFrame(status.value("privacy_virtual_frame", uint64_t{0}));
         // Apply before mirroring Connected/resuming privacy. The GUI then
         // reuses this owner instead of launching another cursor hider.
         SharedDxgiCursorState().SetExternalCursorHidden(status.value("cursor_owned", false));
@@ -456,11 +468,22 @@ void GuiApplication::TickLocalHost() {
               ? std::nullopt : std::optional(policy.get<bool>());
           const bool only = stopped.value_or(true);
           const bool was_only = config_center_->IsIpDirectOnly();
-          host_ip_policy_.Report(stopped, status.value("ip_cleanup_failed", false));
+          const auto reported_ip = status.contains("ip_direct_enabled")
+              ? std::optional(status.at("ip_direct_enabled").get<bool>()) : std::nullopt;
+          host_ip_policy_.Report(stopped, status.value("ip_cleanup_failed", false), reported_ip);
           if (!host_ip_policy_.Pending()) host_ip_policy_deadline_ = 0;
-          if (config_center_->MirrorHostIpPolicy(only) != 0 && was_only != only)
+          std::optional<bool> enable_ip;
+          if (reconcile_host_lan_policy_ && !host_ip_policy_.Pending())
+            enable_ip = reported_ip;
+          const bool was_ip_enabled = config_center_->IsIpDirectEnabled();
+          if (config_center_->MirrorHostIpPolicy(only, enable_ip) == 0) {
+            if (enable_ip) reconcile_host_lan_policy_ = false;
+          } else if (was_only != only) {
             LOG_WARN("Could not mirror the Windows host IP policy locally; will retry");
+          }
           if (only && !was_only) StopIdConnections();
+          if (was_only != only || was_ip_enabled != config_center_->IsIpDirectEnabled())
+            ApplySettingsFromConfig(false);
         }
         const bool online = IdConnectionsAllowed() && status.at("online").get<bool>();
         local_status_deadline_ = GetTickCount64() + 15000;
@@ -480,8 +503,9 @@ void GuiApplication::TickLocalHost() {
           if (!local_host_status_.config_dirty && local_host_status_.identity_dirty) {
             // ApplyHostIdentity may activate the identity before a disk write
             // fails. Retry persistence even if ActiveIdentity already matches.
-            local_host_status_.identity_dirty = !settings_.ApplyHostIdentity(
-                status.at("identity"), status.at("self_hosted"));
+            const auto& identity = status.at("identity").get_ref<const std::string&>();
+            local_host_status_.identity_dirty = !identity.empty() &&
+                !settings_.ApplyHostIdentity(identity, status.at("self_hosted"));
           }
         }
         {
@@ -567,6 +591,7 @@ void GuiApplication::TickLocalHost() {
         }
       } else if (op == "ip_policy_rejected") {
         if (host_ip_policy_.Reject(message.at("request").get<uint64_t>())) {
+          reconcile_host_lan_policy_ = false;
           host_ip_policy_deadline_ = 0;
           error(localization::ip_only_save_failed[localization_language_index_]);
         }
@@ -614,13 +639,16 @@ void GuiApplication::TickLocalHost() {
     // host owner back as GUI-owned would create a feedback loop on release.
     const bool hidden = SharedDxgiCursorState().LocalPrivacyCursorHidden();
     const bool requested = privacy_.Requested();
+    const bool preparing_display_off = privacy_.PreparingDisplayOff();
     if (requested || !config_center_->IsEnablePrivacyScreen()) local_cursor_policy_ready_ = true;
-    if (local_cursor_hidden_sent_ != hidden ||
+    if (local_cursor_hidden_sent_ != hidden || local_display_off_pending_sent_ != preparing_display_off ||
         (local_cursor_policy_ready_ && local_cursor_request_sent_ != requested)) {
       Json command{{"op", "privacy_cursor"}, {"hidden", hidden}};
+      command["preparing_display_off"] = preparing_display_off;
       if (local_cursor_policy_ready_) command["requested"] = requested;
       if (local_host_->Send(command)) {
         local_cursor_hidden_sent_ = hidden;
+        local_display_off_pending_sent_ = preparing_display_off;
         if (local_cursor_policy_ready_) local_cursor_request_sent_ = requested;
       }
     }

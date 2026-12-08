@@ -43,6 +43,7 @@ typedef NS_ENUM(NSInteger, CrossDeskVideoAdaptationPolicy) {
 };
 
 @class CrossDeskRTCBridge;
+@class UIImage;
 
 typedef NS_ENUM(NSInteger, CrossDeskTraversalMode) {
   CrossDeskTraversalModeUnknown = 0,
@@ -97,7 +98,8 @@ typedef struct {
  supportsHighFrameRate:(BOOL)supportsHighFrameRate
      supportsTextInput:(BOOL)supportsTextInput
  supportsRelativeMouse:(BOOL)supportsRelativeMouse
-   supportsNativeTouch:(BOOL)supportsNativeTouch;
+   supportsNativeTouch:(BOOL)supportsNativeTouch
+     supportsNativePen:(BOOL)supportsNativePen;
 - (void)rtcBridge:(CrossDeskRTCBridge *)bridge
     didReceiveVideoSettingsQuality:(NSInteger)quality
                         frameRate:(NSInteger)frameRate
@@ -116,18 +118,16 @@ typedef struct {
 - (void)rtcBridge:(CrossDeskRTCBridge *)bridge
     didFailAnnouncementRequest:(NSString *)requestID;
 - (void)rtcBridge:(CrossDeskRTCBridge *)bridge
-    didReceiveCursorVisible:(BOOL)visible
-                      shape:(NSInteger)shape
+      didReceiveCursorShape:(NSInteger)shape
+                     bitmap:(nullable UIImage *)bitmap
+                    hotspot:(CGPoint)hotspot
              positionUpdate:(BOOL)positionUpdate
               positionValid:(BOOL)positionValid
                           x:(float)x
                           y:(float)y
               visualOffsetX:(float)visualOffsetX
               visualOffsetY:(float)visualOffsetY
-               displayIndex:(NSInteger)displayIndex
-                   sequence:(uint32_t)sequence;
-- (void)rtcBridge:(CrossDeskRTCBridge *)bridge
-    didReceiveAudioPCM:(NSData *)pcmData;
+               displayIndex:(NSInteger)displayIndex;
 - (void)rtcBridge:(CrossDeskRTCBridge *)bridge
     didReceiveClipboardText:(NSString *)text;
 - (void)rtcBridge:(CrossDeskRTCBridge *)bridge
@@ -160,9 +160,15 @@ typedef struct {
 /// All MiniRTC ownership and calls are serialized internally. Delegate methods
 /// are delivered on the main queue so SwiftUI never touches callback threads.
 @interface CrossDeskRTCBridge : NSObject
+- (instancetype)init NS_UNAVAILABLE;
+/// Delivers owned PCM on the player's serial queue, independently of UI delegates.
+- (instancetype)initWithAudioQueue:(dispatch_queue_t)queue
+                      audioHandler:(void (^)(NSData *pcm, NSTimeInterval receivedAt))handler;
+@property(nonatomic) BOOL viewOnly;
 + (NSString *)gameLayout:(NSString *)request NS_SWIFT_NAME(gameLayout(_:));
 + (NSString *)historyEndpoint:(NSString *)host port:(NSInteger)port NS_SWIFT_NAME(historyEndpoint(_:port:));
 + (BOOL)isDomainEndpoint:(NSString *)input NS_SWIFT_NAME(isDomainEndpoint(_:));
++ (nullable NSString *)normalizedProxy:(NSString *)input NS_SWIFT_NAME(normalizedProxy(_:));
 + (nullable NSString *)directEndpoint:(NSString *)input NS_SWIFT_NAME(directEndpoint(_:));
 + (nullable NSDictionary<NSString *, NSString *> *)deviceTrustInfoForDeviceID:(NSString *)deviceID;
 
@@ -174,7 +180,8 @@ typedef struct {
     NS_SWIFT_NAME(availableUpdate(appVersion:releaseJSON:));
 
 - (void)configureWithSignalHost:(NSString *)host
-                     signalPort:(NSInteger)signalPort;
+                     signalPort:(NSInteger)signalPort
+                          proxy:(NSString *)proxy;
 - (void)setVideoAdaptationPolicy:(CrossDeskVideoAdaptationPolicy)policy;
 - (void)sendVideoSettingsWithQuality:(NSInteger)quality
                           frameRate:(NSInteger)frameRate
@@ -200,8 +207,9 @@ typedef struct {
                     saved:(BOOL)saved
        displayResolutions:(NSData *)displayResolutions;
 - (void)disconnect;
+- (void)verifySignalingAfterBackground:(BOOL)afterBackground
+    NS_SWIFT_NAME(verifySignaling(afterBackground:));
 // Close both session and signaling peers, including automatic reconnection.
-- (void)verifySignaling;
 - (void)stopNetworking;
 - (void)requestKeyFrame;
 
