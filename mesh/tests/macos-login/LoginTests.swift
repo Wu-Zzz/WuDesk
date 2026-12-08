@@ -5,8 +5,8 @@ import XCTest
 final class LoginTests: XCTestCase {
     private func clickText(_ markers: [String], in app: XCUIApplication) throws -> Bool {
         for button in app.buttons.allElementsBoundByIndex {
-            let label = button.label.lowercased().replacingOccurrences(of: " ", with: "")
-            if markers.contains(label) && button.isHittable {
+            let names = [button.title, button.label, button.identifier, button.value as? String ?? ""]
+            if names.contains(where: { markers.contains($0.lowercased().replacingOccurrences(of: " ", with: "")) }) && button.isHittable {
                 button.click()
                 return true
             }
@@ -62,12 +62,15 @@ final class LoginTests: XCTestCase {
         // Finish first launch before testing whether the app raises the browser.
         browser.launch()
         app.launch()
+        Thread.sleep(forTimeInterval: 3)
         var opened = false
         for _ in 0..<5 {
-            if try clickText(["tailscale设备", "tailscale設備"], in: app) { opened = true; break }
-            if try !clickText(["later", "稍后", "以后", "知道了", "gotit", "关闭", "close", "ok"], in: app) {
-                app.typeKey(.escape, modifierFlags: [])
+            if try clickText(["later", "稍后", "稍後", "以后", "知道了", "gotit", "ok", "确定"], in: app) {
+                Thread.sleep(forTimeInterval: 0.7)
+                continue
             }
+            if try clickText(["tailscale设备", "tailscale設備"], in: app) { opened = true; break }
+            app.typeKey(.escape, modifierFlags: [])
             Thread.sleep(forTimeInterval: 0.7)
         }
         // Some hosted desktops return blank screenshots and no Slint AX children.
