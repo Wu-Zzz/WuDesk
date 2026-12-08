@@ -39,10 +39,6 @@ final class LoginTests: XCTestCase {
             let (text, region) = lines[key] ?? ("", CGRect.null)
             lines[key] = (text + String(f[11]).lowercased(), region.union(box))
         }
-        // Log only known UI landmarks; the screen can contain connection credentials.
-        let landmarks = ["tailscale", "crossdesk", "desktop", "privacy", "permission", "later", "continue", "allow", "login", "update"]
-        let visible = landmarks.filter { name in lines.values.contains { $0.0.contains(name) } }
-        print("UI landmarks: \(visible), screen \(bitmap.pixelsWide)x\(bitmap.pixelsHigh)")
         for (_, (text, box)) in lines {
             let label = text.replacingOccurrences(of: " ", with: "")
             guard markers.contains(where: { label == $0 || ($0.contains("tailscale") && label.contains($0)) }) else { continue }
@@ -67,20 +63,36 @@ final class LoginTests: XCTestCase {
         browser.launch()
         app.launch()
         var opened = false
-        for _ in 0..<20 {
+        for _ in 0..<5 {
             if try clickText(["tailscale设备", "tailscale設備"], in: app) { opened = true; break }
             if try !clickText(["later", "稍后", "以后", "知道了", "gotit", "关闭", "close", "ok"], in: app) {
                 app.typeKey(.escape, modifierFlags: [])
             }
             Thread.sleep(forTimeInterval: 0.7)
         }
-        XCTAssertTrue(opened, "Tailscale device panel did not open")
+        // Some hosted desktops return blank screenshots and no Slint AX children.
+        // In that case click relative to the native WuDesk window, in points.
+        let window = app.windows["WuDesk"].firstMatch
+        if !opened {
+            XCTAssertTrue(window.waitForExistence(timeout: 5))
+            XCTAssertEqual(app.state, .runningForeground)
+            let size = window.frame.size
+            XCTAssertGreaterThanOrEqual(size.width, 640)
+            XCTAssertGreaterThanOrEqual(size.height, 472)
+            window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1))
+                .withOffset(CGVector(dx: -92, dy: -361)).click()
+        }
         var clicked = false
-        for _ in 0..<12 {
+        for _ in 0..<5 {
             if try clickText(["连接tailscale", "連接tailscale"], in: app) { clicked = true; break }
             Thread.sleep(forTimeInterval: 0.75)
         }
-        XCTAssertTrue(clicked, "Login button did not appear")
+        if !clicked {
+            XCTAssertTrue(window.exists)
+            XCTAssertEqual(app.state, .runningForeground)
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1))
+                .withOffset(CGVector(dx: 0, dy: -347)).click()
+        }
         XCTAssertTrue(browser.wait(for: .runningForeground, timeout: 30), "Default browser did not come to foreground")
 
         // Read only the address on this disposable test VM. Never log the auth URL.
@@ -93,7 +105,12 @@ final class LoginTests: XCTestCase {
             browser.typeKey("c", modifierFlags: .command)
             Thread.sleep(forTimeInterval: 0.5)
             let url = URL(string: board.string(forType: .string) ?? "")
-            if url?.scheme == "https" && url?.host == "login.tailscale.com" { verified = true; break }
+            if url?.scheme == "https", let host = url?.host,
+               ["login.tailscale.com", "console.tailscale.com"].contains(host),
+               browser.windows.firstMatch.title.lowercased().contains("tailscale") {
+                verified = true
+                break
+            }
         }
         XCTAssertTrue(verified, "Browser did not navigate to the Tailscale HTTPS login origin")
     }
