@@ -5,6 +5,10 @@ on:
       run_id:
         description: Desktop build containing the Mac installer
         required: true
+      peer_only:
+        description: Test peer refresh independently of the browser test
+        type: boolean
+        default: false
       runner:
         description: Apple Silicon test image
         type: choice
@@ -27,10 +31,12 @@ jobs:
           run-id: ${{ inputs.run_id }}
           github-token: ${{ github.token }}
       - name: Install integrated app
+        if: ${{ !inputs.peer_only }}
         run: |
           test "$(uname -m)" = arm64
           sudo installer -pkg bundle/WuDesk-macOS-arm64.pkg -target /
       - name: Click login and verify browser destination
+        if: ${{ !inputs.peer_only }}
         working-directory: mesh/tests/macos-login
         run: |
           command -v xcodegen || brew install xcodegen
@@ -42,6 +48,11 @@ jobs:
         run: |
           set -eu
           test "$RUNNER_ENVIRONMENT" = github-hosted
+          # Closing the last window leaves the previous test app in the tray.
+          pkill -x WuDesk || true
+          sleep 1
+          if pgrep -x WuDesk >/dev/null; then pkill -KILL -x WuDesk; fi
+          command -v xcodegen || brew install xcodegen
           test ! -e /Applications/Tailscale.app
           sudo mkdir -p /Applications/Tailscale.app/Contents/MacOS
           cli=/Applications/Tailscale.app/Contents/MacOS/Tailscale
