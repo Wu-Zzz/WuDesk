@@ -1,5 +1,6 @@
 """Exercise the two real WuDesk controls on a clean Windows CI desktop."""
 import ctypes
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -40,6 +41,19 @@ def find_button(ocr, window, login):
     return None
 
 
+def trace_state(app):
+    # Never log the single-use URL, credentials or screenshots.
+    result = subprocess.run([app / 'mesh-cli.exe', 'status', '--json'],
+                            capture_output=True, timeout=6)
+    if result.stdout:
+        status = json.loads(result.stdout)
+        print('Daemon:', status.get('BackendState'), 'has authorization URL:', bool(status.get('AuthURL')))
+    front = win32gui.GetForegroundWindow()
+    if front:
+        print('Foreground class:', win32gui.GetClassName(front),
+              'Tailscale page title:', 'tailscale' in win32gui.GetWindowText(front).lower())
+
+
 def check_browser():
     window = win32gui.GetForegroundWindow()
     if not window or win32gui.GetClassName(window) not in ('Chrome_WidgetWin_1', 'MozillaWindowClass'):
@@ -57,7 +71,8 @@ def check_browser():
         if not win32clipboard.IsClipboardFormatAvailable(win32con.CF_UNICODETEXT):
             return False
         url = urlsplit(win32clipboard.GetClipboardData(win32con.CF_UNICODETEXT))
-        return url.scheme == 'https' and url.hostname in ('login.tailscale.com', 'console.tailscale.com')
+        expected = url.scheme == 'https' and url.hostname in ('login.tailscale.com', 'console.tailscale.com')
+        return expected and 'tailscale' in win32gui.GetWindowText(window).lower()
     finally:
         win32clipboard.EmptyClipboard()
         win32clipboard.CloseClipboard()
@@ -68,6 +83,10 @@ def main():
         raise RuntimeError('This test requires a disposable Windows CI desktop')
     ctypes.windll.user32.SetProcessDPIAware()
     app = Path(sys.argv[1])
+    edge = Path(os.environ['ProgramFiles(x86)']) / 'Microsoft/Edge/Application/msedge.exe'
+    if edge.is_file():
+        subprocess.Popen([edge, '--no-first-run', '--no-default-browser-check', 'about:blank'])
+        time.sleep(4)
     ocr = RapidOCR()
     subprocess.Popen([app / 'WuDesk.exe'])
     for _ in range(40):
@@ -93,8 +112,10 @@ def main():
             time.sleep(1)
         else:
             raise RuntimeError('Tailscale button not found in WuDesk')
-    for _ in range(35):
+    for second in range(40):
         time.sleep(1)
+        if second in (1, 6, 20, 39):
+            trace_state(app)
         if check_browser():
             print('The installed app opened a Tailscale HTTPS page in the foreground browser.')
             return
