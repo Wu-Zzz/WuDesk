@@ -11,6 +11,10 @@ on:
       manifest:
         description: Public mesh-version.json for the candidate
         required: true
+      live:
+        type: boolean
+        description: Exercise the published release from the user interface
+        default: false
       platform:
         type: choice
         options: [both, Windows-x64, macOS-arm64]
@@ -46,6 +50,28 @@ jobs:
         with:
           python-version: '3.12'
       - name: Verify install, configuration and startup receipt
+        if: ${{ !inputs.live }}
         env:
           WUDESK_MANIFEST: ${{ inputs.manifest }}
         run: python mesh/tests/ota_install.py
+
+      - name: Exercise Windows OTA from the public release
+        if: inputs.live && runner.os == 'Windows'
+        env:
+          WUDESK_MANIFEST: ${{ inputs.manifest }}
+        run: |
+          python -m pip install -q pywin32 pillow rapidocr-onnxruntime
+          python mesh/tests/windows_update_ui.py
+      - name: Exercise macOS OTA until the system authorization prompt
+        if: inputs.live && runner.os == 'macOS'
+        run: |
+          sudo installer -pkg previous/WuDesk-macOS-arm64.pkg -target /
+          mkdir -p "$HOME/.cache/WuDesk"
+          version=$(plutil -extract CFBundleShortVersionString raw /Applications/WuDesk.app/Contents/Info.plist)
+          printf '[Settings]\nlanguage=0\nlast_presented_release=%s\n' "$version" > "$HOME/.cache/WuDesk/config.ini"
+          cd mesh/tests/macos-login
+          command -v xcodegen || brew install xcodegen
+          sed -i '' 's/LoginTests.swift/UpdateTests.swift/' project.yml
+          xcodegen generate
+          xcodebuild test -project MeshLoginTest.xcodeproj -scheme MeshLoginTest \
+            -destination 'platform=macOS,arch=arm64' -parallel-testing-enabled NO

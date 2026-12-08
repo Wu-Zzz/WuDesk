@@ -20,7 +20,7 @@ Windows 安装器可复用已有的 Tailscale 服务。Mac 整合版使用独立
 
 1. 在 fork 的 `dev` 分支使用 **Sync fork** 更新，或运行 `gh repo sync Wu-Zzz/WuDesk -b dev`。
 2. 跟进正式版时，在本地从最新 `mesh` 创建升级分支，获取官方标签并用 `git merge <官方标签>` 合并。若准备跟进整个开发分支，也可以选择 `origin/dev`。如有冲突，在升级分支中解决。
-3. Android 原生库和 Java 客户端由同一提交构建。发布时更新 [Mesh 版本清单](version.json)，三个安装包构建通过后，将清单以 `mesh-version.json` 为文件名与安装包一起发布到本 fork 的最新正式 Release。客户端通过这个发布清单检查更新。
+3. Android 原生库和 Java 客户端由同一提交构建。发布时更新 [Mesh 版本清单](version.json)，三个安装包构建通过后，按下方步骤生成带签名的发布清单。客户端通过这个发布清单检查更新。
 4. 把升级分支推到 **Wu-Zzz/WuDesk**，在这个 fork 内创建目标分支为 `mesh` 的 PR。检查桌面打包、安装和 Android 构建结果。合并时选择 **Create a merge commit**，保留官方版本的提交历史，供下次升级使用。
 
 桌面的 Tailscale 版本和提交号在 [构建脚本](build.py) 中，Tailscale Android 的提交号在 [安卓工作流](../.github/workflows/mesh-android.yml) 中，均可单独开升级 PR。
@@ -28,3 +28,10 @@ Windows 安装器可复用已有的 Tailscale 服务。Mac 整合版使用独立
 ## 本地桌面构建
 
 在仓库根目录运行 `python3 mesh/build.py`。需要 Git、Go、Xmake 和相应平台的原生编译工具，Windows 还需 NSIS。脚本编译当前分支的 CrossDesk，安装包写入 `dist/`。
+
+## 桌面更新签名
+
+1. 更新 `mesh/version.json` 中的版本、Android 版本号和更新说明。正式标签使用 `wudesk-v<版本>`，例如 `wudesk-v1.7.8-6`。将已通过构建来源和摘要核对的安装包放在独立发行目录中。
+2. 在持有 Ed25519 私钥的发布 Mac 上运行 `python3 mesh/sign_updates.py <发行目录>`，需要 Python 的 cryptography 库。脚本会核对构建公钥，签署平台、版本、文件名、下载地址、长度和 SHA-256，并生成 `mesh-version.json`。私钥仅保存在本地，勿上传到 Git 仓库、Actions 或 Release。请将原密钥加密备份，直接换公钥会导致旧版无法验证后续更新。
+3. 在签名后生成 `SHA256SUMS`，和三个平台的安装包、带签名的 `mesh-version.json` 一起上传。不要用源文件覆盖签名清单。若重新打包，须重新验包、签名并生成校验值。
+4. 使用 [升级验证工作流](https://github.com/Wu-Zzz/WuDesk/actions/workflows/mesh-ota.yml) 指定带同一公钥的低版本构建、候选构建及公开签名清单。发布前验证安装、启动回执和 IP 连接偏好。发布后使用 live 模式验证下载。macOS 的交互测试止于请求系统授权，安装测试在独立机器上使用已有的管理员权限。
