@@ -114,6 +114,19 @@ def integrate(ts, crossdesk, apk):
     replace(settings, '      ListItemText(R.string.bug_report, onClick = nav.onNavigateToBugReport)\n\n      Lists.ItemDivider()\n', '')
     replace(settings, '          R.string.about_tailscale,', '          title = "WuDesk",')
 
+    views = root / "src/main/java/com/tailscale/ipn/ui/view"
+    shutil.copyfile(Path(__file__).with_name("WuDeskLogin.kt"), views / "WuDeskLogin.kt")
+    main = views / "MainView.kt"
+    replace(main, '  val currentPingDevice by viewModel.pingViewModel.peer.collectAsState()',
+            '  val login = rememberWuDeskLogin()\n  val currentPingDevice by viewModel.pingViewModel.peer.collectAsState()')
+    replace(main, '                { viewModel.login() },', '                { login.start(viewModel) },')
+    replace(main, '                { viewModel.showVPNPermissionLauncherIfUnauthorized() },',
+            '                { viewModel.showVPNPermissionLauncherIfUnauthorized() },\n                { WuDeskLoginHelp(login) },')
+    replace(main, '    showVPNPermissionLauncher: () -> Unit,',
+            '    showVPNPermissionLauncher: () -> Unit,\n    loginHelp: @Composable () -> Unit = {},')
+    replace(main, '          PrimaryActionButton(onClick = loginAction) {',
+            '          loginHelp()\n          PrimaryActionButton(onClick = loginAction) {')
+
     screen = root / "src/main/java/com/tailscale/ipn/ui/view/PeerDetails.kt"
     replace(screen, '  ) { innerPadding ->\n    LazyColumn(', '''  ) { innerPadding ->
     val context = androidx.compose.ui.platform.LocalContext.current

@@ -6,13 +6,15 @@
 
 在 [桌面构建](https://github.com/Wu-Zzz/WuDesk/actions/workflows/mesh-desktop.yml) 或 [安卓构建](https://github.com/Wu-Zzz/WuDesk/actions/workflows/mesh-android.yml) 里选择 `mesh` 分支上成功的运行，下载对应平台的 artifact 并解压。安卓 CI 产出待签名的 Release APK。安装请使用本仓库正式 Release 中以固定密钥签名的 APK。
 
-桌面端启用 WuDesk 的 IP 直连，打开「Tailscale 设备」并登录。两端登录同一 tailnet 后，选择在线的被控电脑，确认设备指纹并输入这台电脑的直连密码。Android 在 Tailscale 设备详情里点「远程桌面」。被控端可运行 WuDesk 或 CrossDesk，需开启 IP 直连，默认端口为 52888。
+桌面端启用 WuDesk 的 IP 直连，打开「Tailscale 设备」并登录。两端登录同一 tailnet 后，选择在线的被控电脑，确认设备指纹并输入这台电脑的直连密码。Android 默认打开远程桌面，可直接输入 ID、IP 或域名。需要组网时从首页点「Tailscale」，再从设备详情点「远程桌面」。被控端可运行 WuDesk 或 CrossDesk，需开启 IP 直连，默认端口为 52888。
 
 Windows 安装器可复用已有的 Tailscale 服务。Mac 安装器检测到官方 Tailscale 时复用其节点，否则启动内置服务。设备窗口每两秒刷新一次。在线设备排在前面，离线设备保留名称和 IP，上线后可点击连接。
 
 ## 发布规则
 
 每次发布新版时，将 Release 设为正式版并标记 Latest。版本格式为上游主版本加 WuDesk 补丁号，例如 `1.7.8-5`。各平台安装包及校验值核验后再公开；若某个平台尚未出包，在发布说明中明确写出。只有用户明确要求测试预览时才使用预发行。
+
+安卓单独发版时，更新 `mesh/version.json` 中的 `downloads.android-arm64.version` 和 `androidVersionCode`。保留顶层桌面版本与已发布的桌面签名记录，在新 Latest 中同时提供原版桌面安装包，避免影响桌面 OTA。安卓包的版本名由安卓下载项决定。
 
 ## 通过 PR 合并官方更新
 
