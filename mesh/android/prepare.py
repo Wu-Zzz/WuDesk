@@ -22,7 +22,7 @@ def replace(path, before, after):
 
 def integrate(ts, crossdesk, apk):
     release = json.loads(Path(__file__).resolve().parents[1].joinpath("version.json").read_text())
-    version = release["version"]
+    version = release["downloads"]["android-arm64"]["version"]
     with ZipFile(apk) as bundle:
         revision = json.loads(bundle.read("assets/SourceMetadata.json"))["revision"]
         head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=crossdesk, text=True).strip()
@@ -63,7 +63,10 @@ def integrate(ts, crossdesk, apk):
     activity = app.find("activity")
     activity.set(ATTR + "exported", "false")
     activity.set(ATTR + "theme", "@style/AppTheme")
+    activity.set(ATTR + "enableOnBackInvokedCallback", "false")
     activity.remove(activity.find("intent-filter"))
+    shutil.copyfile(Path(__file__).with_name("WuDeskLauncher.java"),
+                    src / "java/cn/crossdesk/mobile/WuDeskLauncher.java")
     tree.write(manifest, encoding="utf-8", xml_declaration=True)
 
     lib_versions = root / "gradle/libs.versions.toml"
@@ -80,7 +83,29 @@ def integrate(ts, crossdesk, apk):
     replace(gradle, 'versionName = getVersionProperty("VERSION_LONG")', f'versionName = "{version}"')
     replace(gradle, "  // Android dependencies.", '  implementation(project(":crossdesk"))\n  // Android dependencies.')
     manifest = root / "src/main/AndroidManifest.xml"
-    manifest.write_text(manifest.read_text().replace('android:label="Tailscale"', 'android:label="WuDesk"').replace('android:label="@string/app_name"', 'android:label="WuDesk"'))
+    # Keep the VPN application, deep links and quick settings. Move the single
+    # launcher filter and shortcuts to a clean, remote-desktop-only entry point.
+    ET.register_namespace("tools", "http://schemas.android.com/tools")
+    tree = ET.parse(manifest)
+    app = tree.find("application")
+    app.set(ATTR + "label", "WuDesk")
+    for icon in ("icon", "roundIcon"):
+        app.set(ATTR + icon, "@mipmap/wudesk_launcher")
+    shutil.copyfile(src / "res/mipmap-anydpi-v26/ic_launcher.xml",
+                    src / "res/mipmap-anydpi-v26/wudesk_launcher.xml")
+    vpn = app.find("activity[@android:name='MainActivity']", {"android": ANDROID})
+    vpn.set(ATTR + "launchMode", "singleTop")
+    launcher = ET.SubElement(app, "activity", {
+        ATTR + "name": "cn.crossdesk.mobile.WuDeskLauncher",
+        ATTR + "exported": "true",
+        ATTR + "theme": "@android:style/Theme.NoDisplay",
+    })
+    for element in (vpn.find("intent-filter[action][category]"), vpn.find("meta-data")):
+        vpn.remove(element)
+        launcher.append(element)
+    assert launcher.find("intent-filter/action").get(ATTR + "name") == "android.intent.action.MAIN"
+    assert launcher.find("meta-data").get(ATTR + "name") == "android.app.shortcuts"
+    tree.write(manifest, encoding="utf-8", xml_declaration=True)
 
     shortcuts = root / "src/main/res/xml/shortcuts.xml"
     shortcuts.write_text(shortcuts.read_text().replace('android:targetPackage="com.tailscale.ipn"', 'android:targetPackage="io.github.wuzzz.crossdeskmesh"'))
@@ -101,6 +126,7 @@ def integrate(ts, crossdesk, apk):
           androidx.compose.material3.Button(
               onClick = {
                 val intent = android.content.Intent(context, cn.crossdesk.mobile.MainActivity::class.java)
+                intent.addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 intent.putExtra("mesh_peer", "$meshIP:52888")
                 context.startActivity(intent)
               },

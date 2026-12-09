@@ -72,10 +72,12 @@ jobs:
           "$bin/aapt" dump badging "$apk" > /tmp/badging
           grep -F "package: name='io.github.wuzzz.crossdeskmesh'" /tmp/badging
           if grep -q "^application-debuggable" /tmp/badging; then exit 1; fi
-          grep '^launchable-activity:' /tmp/badging
+          grep -F "launchable-activity: name='cn.crossdesk.mobile.WuDeskLauncher'" /tmp/badging
+          test "$(grep -c '^launchable-activity:' /tmp/badging)" -eq 1
           "$bin/aapt" dump xmltree "$apk" AndroidManifest.xml > /tmp/components
           grep -F 'android.permission.BIND_VPN_SERVICE' /tmp/components
           grep -F 'cn.crossdesk.mobile.MainActivity' /tmp/components
+          grep -F 'com.tailscale.ipn.MainActivity' /tmp/components
           unzip -Z1 "$apk" > /tmp/apk-files
           grep -Fx 'lib/arm64-v8a/libgojni.so' /tmp/apk-files
           unzip -Z1 upstream/native.apk | sed -n '/^lib\/arm64-v8a\/.*\.so$/p' > /tmp/native-libs

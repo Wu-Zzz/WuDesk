@@ -301,7 +301,19 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         toolbar.addView(settingsButton,ui.size(40,40));renderAppUpdates();
         HomeLayout layout=new HomeLayout(ui);root.addView(layout,new LinearLayout.LayoutParams(-1,0,1));LinearLayout content=layout.panels;
         LinearLayout connection=column();connection.setPadding(dp(18),dp(18),dp(18),dp(18));content.addView(ui.shadowCard(connection,20));
-        connection.addView(text(L10n.tr("远程桌面"),20,true));ui.gap(connection,16);
+        LinearLayout title=row();
+        title.addView(text(L10n.tr("远程桌面"),20,true),new LinearLayout.LayoutParams(0,-2,1));
+        if ("io.github.wuzzz.crossdeskmesh".equals(getPackageName())) {
+            TextView mesh=ui.action("Tailscale",BLUE,()->{
+                hideKeyboard();
+                startActivity(new Intent().setClassName(this,"com.tailscale.ipn.MainActivity"));
+            });
+            mesh.setTextSize(14);
+            mesh.setPadding(dp(12),0,dp(12),0);
+            mesh.setBackground(ui.background(BACKGROUND,12));
+            title.addView(mesh,ui.size(-2,48));
+        }
+        connection.addView(title);ui.gap(connection,12);
         LinearLayout entry=row();connection.addView(entry,ui.size(-1,54));
         remote=field(L10n.tr("设备 ID、IP 或域名"), InputType.TYPE_CLASS_TEXT
                 | InputType.TYPE_TEXT_VARIATION_URI | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
@@ -1646,17 +1658,29 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     @Override protected void onResume(){super.onResume();resumed=true;verifySignaling();privacyChanged();if(!isInPictureInPictureMode())enteredPictureInPicture=false;setPictureInPictureUi(isInPictureInPictureMode());updatePictureInPicture();if(ready&&!canUsePictureInPicture())prepareBackgroundSession(true);if(backgroundSession!=null)requestBackgroundNotifications();}
     // onStart marks a new visit; focus/resume callbacks must not reopen a refused notice.
     @Override protected void onPause(){resumed=false;syncKeyboardCapture();releaseKeys();if(controls!=null)controls.cancelMouseInput();if(video!=null)video.releaseMouse();super.onPause();}
+    // Peer selection returns to the existing home instead of stacking two
+    // remote clients. A stopped activity may receive this after onStart.
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (foreground) consumeMeshPeer();
+    }
+    private boolean consumeMeshPeer() {
+        if (!"io.github.wuzzz.crossdeskmesh".equals(getPackageName())) return false;
+        String peer = getIntent().getStringExtra("mesh_peer");
+        if (peer == null) return false;
+        getIntent().removeExtra("mesh_peer");
+        if (session == null && !"home".equals(page)) home("");
+        promptConnection(peer);
+        return true;
+    }
     @Override protected void onStart() {
         super.onStart();
         foreground = true;
         restoreBackgroundSession();
         boolean consented = preferences.getBoolean("networkConsent", false);
         appUpdates.setEnabled(consented);
-        String peer = getIntent().getStringExtra("mesh_peer");
-        if ("io.github.wuzzz.crossdeskmesh".equals(getPackageName()) && peer != null) {
-            getIntent().removeExtra("mesh_peer");
-            promptConnection(peer);
-        } else if (!consented) {
+        if (!consumeMeshPeer() && !consented) {
             consent(this::renderSignaling);
         }
         ensureSignaling();
