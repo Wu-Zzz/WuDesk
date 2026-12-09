@@ -127,6 +127,29 @@ cancelInstall:
     Abort
 
 installApp:
+!ifdef CROSSDESK_MESH
+    InitPluginsDir
+    SetOutPath "$PLUGINSDIR\mesh"
+    File "..\..\..\..\build\mesh\payload\tailscaled.exe"
+    File "..\..\..\..\build\mesh\payload\wintun.dll"
+    File "..\..\..\..\build\mesh\payload\Wintun-LICENSE.txt"
+    File "..\..\..\..\build\mesh\payload\Tailscale-LICENSE.txt"
+    File "..\..\..\..\build\mesh\payload\windows-network.ps1"
+    !if "${TARGET_ARCH}" == "x64"
+        ${DisableX64FSRedirection}
+    !endif
+    nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\mesh\windows-network.ps1" -Action Install'
+    Pop $0
+    Pop $1
+    !if "${TARGET_ARCH}" == "x64"
+        ${EnableX64FSRedirection}
+    !endif
+    ${If} $0 != 0
+        DetailPrint "WuDesk network setup ($0): $1"
+        MessageBox MB_ICONSTOP|MB_OK "WuDesk 网络服务安装失败 ($0)$\r$\n$1" /SD IDOK
+        Abort
+    ${EndIf}
+!endif
     Call StopInstalledService
 
     SetOutPath "$INSTDIR"
@@ -154,19 +177,6 @@ installApp:
 
 !ifdef CROSSDESK_MESH
     File /oname=mesh-cli.exe "..\..\..\..\build\mesh\payload\tailscale.exe"
-    InitPluginsDir
-    SetOutPath "$PLUGINSDIR\mesh"
-    File "..\..\..\..\build\mesh\payload\tailscaled.exe"
-    File "..\..\..\..\build\mesh\payload\wintun.dll"
-    File "..\..\..\..\build\mesh\payload\Wintun-LICENSE.txt"
-    File "..\..\..\..\build\mesh\payload\Tailscale-LICENSE.txt"
-    File "..\..\..\..\build\mesh\payload\windows-network.ps1"
-    ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\mesh\windows-network.ps1" -Action Install' $0
-    ${If} $0 != 0
-        MessageBox MB_ICONSTOP "WuDesk network service installation failed."
-        Abort
-    ${EndIf}
-    SetOutPath "$INSTDIR"
 !else
     ; LogonUI loads this DLL as SYSTEM. Always use the native, protected
     ; system directory even when the user chooses a custom application folder.
