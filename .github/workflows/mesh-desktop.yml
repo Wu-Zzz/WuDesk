@@ -24,8 +24,8 @@ on:
         type: string
         description: Optional exact source commit to rebuild
 permissions:
-  contents: read
   actions: read
+  contents: read
 jobs:
   build:
     name: ${{ matrix.platform }}
@@ -40,46 +40,38 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ inputs.build_ref || github.sha }}
-      - uses: actions/setup-go@v6
+      - uses: actions/download-artifact@v6
         with:
-          go-version: '1.27.4'
-          # The pinned Tailscale checkout is created later by mesh/build.py.
-          cache: true
-          cache-dependency-path: mesh/build.py
-      - uses: xmake-io/github-action-setup-xmake@v1
-        with:
-          xmake-version: '3.1.1'
-      - name: Set up macOS build tools
-        if: runner.os == 'macOS'
-        run: |
-          xcode=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
-          if test -n "$xcode"; then sudo xcode-select -s "$xcode"; fi
-          xcodebuild -version
+          name: WuDesk-Windows-x64
+          path: bundle
+          run-id: 48263641395
+          github-token: ${{ github.token }}
       - name: Set up Windows packager
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           choco install nsis --no-progress -y
           "${env:ProgramFiles(x86)}\NSIS" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
-      - name: Identify native dependency inputs
-        id: native
-        shell: bash
+      - name: Repack verified 1.7.9-2 binaries with the network setup fix
+        shell: pwsh
         run: |
-          echo "rtc=$(git rev-parse HEAD:deps/submodules/minirtc)" >> "$GITHUB_OUTPUT"
-          if [[ "$RUNNER_OS" == macOS ]]; then
-            echo "toolchain=$(xcodebuild -version | tr ' ' '-' | paste -sd '-' -)" >> "$GITHUB_OUTPUT"
-          else
-            echo "toolchain=windows-2022-msvc" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Cache compiled Xmake dependencies
-        uses: actions/cache@v5
-        with:
-          path: ${{ runner.os == 'Windows' && '~/AppData/Local/.xmake/packages' || '~/.xmake/packages' }}
-          key: wudesk-xmake-3.1.1-v1-${{ matrix.platform }}-${{ steps.native.outputs.toolchain }}-${{ steps.native.outputs.rtc }}-${{ hashFiles('mesh/build.py', 'apps/desktop/xmake/options.lua', 'xmake.lua', 'deps/**/xmake.lua') }}
-      - name: Build two components and package
-        env:
-          MACOSX_DEPLOYMENT_TARGET: '14.0'
-        run: python mesh/build.py
+          $ErrorActionPreference = 'Stop'
+          $pkg = 'bundle/WuDesk-Windows-x64.exe'
+          if ((Get-FileHash $pkg).Hash -ne '21af40e347b02153c5a11d68abdb9adbd0e8ef653ba4429ecb02e74040c1cbc7') { throw "Unexpected payload" }
+          7z x -y -obundle/extracted $pkg
+          if ($LASTEXITCODE) { throw "Extraction failed" }
+          $release = 'build/windows/x64/release'
+          $network = 'build/mesh/payload'
+          New-Item -ItemType Directory -Force $release,$network,dist | Out-Null
+          Copy-Item -LiteralPath 'bundle/extracted/$PLUGINSDIR/mesh' -Destination 'bundle/network' -Recurse
+          Copy-Item 'bundle/network/*' $network
+          Copy-Item 'mesh/packaging/windows-network.ps1' $network -Force
+          Move-Item 'bundle/extracted/mesh-cli.exe' "$network/tailscale.exe"
+          Move-Item 'bundle/extracted/WuDesk.exe' "$release/crossdesk.exe"
+          Get-ChildItem bundle/extracted | Where-Object Name -ne '$PLUGINSDIR' | Copy-Item -Destination $release -Recurse
+          & ./apps/desktop/scripts/windows/pkg_x64.ps1 1.7.9-2 -Mesh
+          if ($LASTEXITCODE) { throw "Packaging failed" }
+          Copy-Item 'apps/desktop/scripts/windows/crossdesk-win-x64-1.7.9-2.exe' 'dist/WuDesk-Windows-x64.exe'
       - uses: actions/upload-artifact@v6
         with:
           name: WuDesk-${{ matrix.platform }}
@@ -153,10 +145,53 @@ jobs:
           Write-Host "Network state: $($st.BackendState)"
           if (!(Test-Path "$app\WuDesk.exe")) { throw "CrossDesk executable missing" }
 
-  windows-session:
-    name: Verify Windows user session in the packaged app
+  repair:
+    runs-on: windows-2022
     needs: build
-    if: ${{ !inputs.mac_only && github.event_name != 'pull_request' }}
-    uses: ./.github/workflows/mesh-command-test.yml
-    with:
-      run_id: ${{ format('{0}', github.run_id) }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v6
+        with:
+          name: WuDesk-Windows-x64
+          path: candidate
+      - uses: actions/download-artifact@v6
+        with:
+          name: WuDesk-Windows-x64
+          path: old
+          run-id: 48263641395
+          github-token: ${{ github.token }}
+      - name: Reproduce a locked network binary and verify the upgrade
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $old = Resolve-Path old/WuDesk-Windows-x64.exe
+          $new = Resolve-Path candidate/WuDesk-Windows-x64.exe
+          curl.exe -fsSL --retry 3 -o prior.exe https://github.com/Wu-Zzz/WuDesk/releases/download/wudesk-v1.7.9-1/WuDesk-Windows-x64.exe
+          if ((Get-FileHash prior.exe).Hash -ne 'a119cf5d8f8c0cf001fdf352b8d8926977836e890eb89290619a3150a394e8db') { throw 'Invalid base package' }
+          if ((Start-Process .\prior.exe '/S' -Wait -PassThru).ExitCode) { throw 'Base install failed' }
+          7z x -y -oold/unpacked $old | Out-Null
+          $script = Resolve-Path -LiteralPath 'old/unpacked/$PLUGINSDIR/mesh/windows-network.ps1'
+          $file = "$env:ProgramFiles\CrossDeskMesh\Network\tailscaled.exe"
+          $lock = [IO.File]::Open($file, 'Open','Read','Read')
+          try {
+            $oldOutput = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script -Action Install 2>&1
+            $oldCode = $LASTEXITCODE
+            if (!$oldCode) { throw 'Old failure did not reproduce' }
+            Write-Host "Original installer network step failed with locked file: $oldCode"
+            $oldOutput | Select-Object -First 4 | Write-Host
+            $before = (Get-CimInstance Win32_Service -Filter "Name='Tailscale'").ProcessId
+            $newCode = (Start-Process $new '/S' -Wait -PassThru).ExitCode
+            if ($newCode) { throw "Repair failed: $newCode" }
+            $after = (Get-CimInstance Win32_Service -Filter "Name='Tailscale'").ProcessId
+            if (!$after -or $before -ne $after) { throw 'The running daemon changed' }
+          } finally { $lock.Dispose() }
+          if ((Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\WuDesk').DisplayVersion -notmatch '1\.7\.9-2') { throw 'Version mismatch' }
+          Stop-Service Tailscale
+          if ((Start-Process $new '/S' -Wait -PassThru).ExitCode) { throw 'Stopped service repair failed' }
+          if ((Get-Service Tailscale).Status -ne 'Running') { throw 'Service not running' }
+          $raw = & "$env:ProgramFiles\WuDesk\mesh-cli.exe" status --json
+          if (!$raw -or !($raw | ConvertFrom-Json).BackendState) { throw 'Status read failed' }
+          Write-Host 'Locked file upgrade, service PID preservation and stopped service recovery passed'
