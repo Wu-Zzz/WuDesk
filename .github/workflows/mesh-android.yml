@@ -29,6 +29,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          cache: gradle
+          cache-dependency-path: |
+            upstream/tailscale/android/*.gradle.kts
+            upstream/tailscale/android/gradle/libs.versions.toml
+            mesh/android/library.gradle.kts
       - uses: actions/setup-go@v6
         with:
           go-version-file: upstream/tailscale/go.mod
@@ -49,7 +54,14 @@ jobs:
         run: make libtailscale version GOMOBILE_TARGET=android/arm64
       - name: Assemble combined APK
         working-directory: upstream/tailscale/android
-        run: ./gradlew --no-daemon assembleRelease
+        run: |
+          # Retry transient dependency resolution once, not compilation failures.
+          set -o pipefail
+          if ! ./gradlew --no-daemon assembleRelease 2>&1 | tee "$RUNNER_TEMP/wudesk-gradle.log"; then
+            grep -Eq "could not resolve plugin artifact|Could not (GET|HEAD) |Could not resolve all (files|artifacts)" "$RUNNER_TEMP/wudesk-gradle.log" || exit 1
+            sleep 5
+            ./gradlew --no-daemon --refresh-dependencies assembleRelease
+          fi
       - name: Verify release manifest and native libraries
         run: |
           mkdir -p dist

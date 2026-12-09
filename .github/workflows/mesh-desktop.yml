@@ -25,6 +25,7 @@ on:
         description: Optional exact source commit to rebuild
 permissions:
   contents: read
+  actions: read
 jobs:
   build:
     name: ${{ matrix.platform }}
@@ -42,7 +43,9 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version: '1.27.4'
-          cache: false
+          # The pinned Tailscale checkout is created later by mesh/build.py.
+          cache: true
+          cache-dependency-path: mesh/build.py
       - uses: xmake-io/github-action-setup-xmake@v1
         with:
           xmake-version: '3.1.1'
@@ -58,6 +61,21 @@ jobs:
         run: |
           choco install nsis --no-progress -y
           "${env:ProgramFiles(x86)}\NSIS" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - name: Identify native dependency inputs
+        id: native
+        shell: bash
+        run: |
+          echo "rtc=$(git rev-parse HEAD:deps/submodules/minirtc)" >> "$GITHUB_OUTPUT"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            echo "toolchain=$(xcodebuild -version | tr ' ' '-' | paste -sd '-' -)" >> "$GITHUB_OUTPUT"
+          else
+            echo "toolchain=windows-2022-msvc" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Cache compiled Xmake dependencies
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.os == 'Windows' && '~/AppData/Local/.xmake/packages' || '~/.xmake/packages' }}
+          key: wudesk-xmake-3.1.1-v1-${{ matrix.platform }}-${{ steps.native.outputs.toolchain }}-${{ steps.native.outputs.rtc }}-${{ hashFiles('mesh/build.py', 'apps/desktop/xmake/options.lua', 'xmake.lua', 'deps/**/xmake.lua') }}
       - name: Build two components and package
         env:
           MACOSX_DEPLOYMENT_TARGET: '14.0'
@@ -134,3 +152,11 @@ jobs:
           if (!$st -or $st.BackendState -notin @('Stopped','NeedsLogin','Running')) { throw "Network service unavailable" }
           Write-Host "Network state: $($st.BackendState)"
           if (!(Test-Path "$app\WuDesk.exe")) { throw "CrossDesk executable missing" }
+
+  windows-session:
+    name: Verify Windows user session in the packaged app
+    needs: build
+    if: ${{ !inputs.mac_only && github.event_name != 'pull_request' }}
+    uses: ./.github/workflows/mesh-command-test.yml
+    with:
+      run_id: ${{ format('{0}', github.run_id) }}
