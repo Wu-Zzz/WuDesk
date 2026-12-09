@@ -21,16 +21,23 @@ jobs:
           cl /EHsc /std:c++17 /Iapps/desktop/src/gui/application mesh/tests/windows_command_test.cpp /Fe:command_test.exe
           if errorlevel 1 exit /b 1
           command_test.exe
-      - name: Exercise real installed Tailscale login
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - uses: actions/checkout@v5
+        with:
+          repository: tailscale/tailscale
+          ref: cbc74fe48ef1b1649f69a4d9a602319427e25102
+          path: ts
+          persist-credentials: false
+      - name: Verify Windows user session after login without external accounts
         shell: pwsh
         run: |
-          curl.exe -fsSL --retry 3 -o package.exe https://github.com/Wu-Zzz/WuDesk/releases/download/wudesk-v1.7.8-3/WuDesk-Windows-x64.exe
-          $result = Start-Process .\package.exe -ArgumentList '/S' -Wait -PassThru
-          if ($result.ExitCode -ne 0) { throw 'Install failed' }
-          $app = @("$env:ProgramFiles\WuDesk", "${env:ProgramFiles(x86)}\WuDesk") | Where-Object { Test-Path "$_\mesh-cli.exe" } | Select-Object -First 1
-          if (!$app) { throw 'Missing Tailscale CLI' }
-          cl /EHsc /std:c++17 /Iapps/desktop/src/gui/application mesh/tests/windows_live_login.cpp /Fe:live_login.exe
-          if ($LASTEXITCODE) { throw 'Test compile failed' }
-          Copy-Item live_login.exe "$app\live_login.exe"
-          & "$app\live_login.exe"
-          if ($LASTEXITCODE) { throw 'Real login did not return an auth URL' }
+          go -C ts build -o ../control.exe ../mesh/tests/windows_session/control.go
+          if ($LASTEXITCODE) { throw 'Control server build failed' }
+          curl.exe -fsSL --retry 3 -o package.exe https://github.com/Wu-Zzz/WuDesk/releases/download/wudesk-v1.7.9-1/WuDesk-Windows-x64.exe
+          if ((Get-FileHash package.exe).Hash -ne 'a119cf5d8f8c0cf001fdf352b8d8926977836e890eb89290619a3150a394e8db') { throw 'Invalid package' }
+          if ((Start-Process .\package.exe '/S' -Wait -PassThru).ExitCode) { throw 'Install failed' }
+          $dir = "$env:ProgramFiles\WuDesk"
+          python mesh/tests/windows_session/check.py "$dir"
