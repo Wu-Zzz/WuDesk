@@ -24,12 +24,43 @@ try:
     baseline=sample(7)
     print('After login exits, polling only:',baseline,flush=True)
     assert all(state in ('Starting','NoState') for state in baseline[-5:])
-    watch=subprocess.Popen([cli.with_name('session-test.exe')],stdout=subprocess.PIPE)
-    assert watch.stdout.readline().strip()==b'ready', f'subscription startup failed: {watch.wait(timeout=3)}'
+    gui = os.getenv('WUDESK_SESSION_UI') == '1'
+    if gui:
+        import ctypes
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from windows_login_ui import RapidOCR, find_button, click, key, win32gui, win32con
+        ctypes.windll.user32.SetProcessDPIAware()
+        ocr=RapidOCR()
+        watch=subprocess.Popen([cli.with_name('WuDesk.exe')])
+        for _ in range(45):
+            window=win32gui.FindWindow(None,'WuDesk')
+            if window and win32gui.IsWindowVisible(window):break
+            time.sleep(1)
+        else:
+            raise RuntimeError('No WuDesk window')
+        win32gui.ShowWindow(window,win32con.SW_RESTORE)
+        win32gui.SetForegroundWindow(window)
+        time.sleep(3)
+        for _ in range(3):
+            key(win32con.VK_ESCAPE)
+            time.sleep(0.5)
+        point=find_button(ocr,window,False)
+        assert point, 'Device button missing'
+        click(point)
+    else:
+        watch=subprocess.Popen([cli.with_name('session-test.exe')],stdout=subprocess.PIPE)
+        assert watch.stdout.readline().strip()==b'ready', f'subscription startup failed: {watch.wait(timeout=3)}'
     try:
         states=sample(9)
         print('With a current-user subscription:',states,flush=True)
         assert watch.poll() is None and states[-5:]==['Running']*5
+        if gui:
+            from windows_login_ui import ImageGrab, np
+            image=ImageGrab.grab(win32gui.GetWindowRect(window)).convert("RGB")
+            rows,_=ocr(np.array(image)[:,:,::-1].copy())
+            labels="".join(row[1] for row in rows or []).replace(" ","")
+            assert '已连接' in labels and '离线' in labels, 'Device panel did not report connected'
+            print('Packaged WuDesk showed connected on a one-device network.')
         # Tailscale omits ForceDaemon when false.
         assert not json.loads(run('debug','prefs').stdout).get('ForceDaemon',False)
     finally:

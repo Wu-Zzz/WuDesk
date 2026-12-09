@@ -1,12 +1,18 @@
 name: Windows login process regression
 on:
   workflow_dispatch:
+    inputs:
+      run_id:
+        description: Optional Windows installer build to test through the GUI
+        required: false
   push:
     branches: [fix-launch-login]
 permissions:
+  actions: read
   contents: read
 jobs:
   test:
+    if: ${{ !inputs.run_id }}
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v5
@@ -52,13 +58,31 @@ jobs:
           ref: cbc74fe48ef1b1649f69a4d9a602319427e25102
           path: ts
           persist-credentials: false
+      - uses: actions/setup-python@v6
+        if: inputs.run_id
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v6
+        if: inputs.run_id
+        with:
+          name: WuDesk-Windows-x64
+          path: bundle
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
       - name: Verify Windows user session after login without external accounts
         shell: pwsh
         run: |
           go -C ts test -c -o ../control.exe ../mesh/tests/windows_session/control_test.go
           if ($LASTEXITCODE) { throw 'Control server build failed' }
-          curl.exe -fsSL --retry 3 -o package.exe https://github.com/Wu-Zzz/WuDesk/releases/download/wudesk-v1.7.9-1/WuDesk-Windows-x64.exe
-          if ((Get-FileHash package.exe).Hash -ne 'a119cf5d8f8c0cf001fdf352b8d8926977836e890eb89290619a3150a394e8db') { throw 'Invalid package' }
+          if (Test-Path bundle/WuDesk-Windows-x64.exe) {
+            Copy-Item bundle/WuDesk-Windows-x64.exe package.exe
+            python -m pip install -q pywin32 pillow rapidocr-onnxruntime
+            if ($LASTEXITCODE) { throw 'UI test dependencies unavailable' }
+            $env:WUDESK_SESSION_UI = '1'
+          } else {
+            curl.exe -fsSL --retry 3 -o package.exe https://github.com/Wu-Zzz/WuDesk/releases/download/wudesk-v1.7.9-1/WuDesk-Windows-x64.exe
+            if ((Get-FileHash package.exe).Hash -ne 'a119cf5d8f8c0cf001fdf352b8d8926977836e890eb89290619a3150a394e8db') { throw 'Invalid package' }
+          }
           if ((Start-Process .\package.exe '/S' -Wait -PassThru).ExitCode) { throw 'Install failed' }
           $dir = "$env:ProgramFiles\WuDesk"
           cl /EHsc /std:c++17 /Iapps/desktop/src/gui/application mesh/tests/windows_session/session.cpp Advapi32.lib /Fe:session-test.exe
