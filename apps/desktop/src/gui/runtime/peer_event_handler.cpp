@@ -294,7 +294,7 @@ void PeerEventHandler::OnSignalStatus(MiniRtcSignalStatus status, const char* us
       }
     } else if (MiniRtcSignalStatus::MiniRtcSignalClosed == status) {
       runtime->signal_connected_ = false;
-    } else if (MiniRtcSignalStatus::MiniRtcSignalReconnecting == status) {
+    } else if (status == MiniRtcSignalReconnecting || status == MiniRtcSignalServerRestarting) {
       runtime->signal_connected_ = false;
     } else if (MiniRtcSignalStatus::MiniRtcSignalServerClosed == status) {
       runtime->signal_connected_ = false;
@@ -320,7 +320,7 @@ void PeerEventHandler::OnSignalStatus(MiniRtcSignalStatus status, const char* us
       props->signal_connected_ = false;
     } else if (MiniRtcSignalStatus::MiniRtcSignalClosed == status) {
       props->signal_connected_ = false;
-    } else if (MiniRtcSignalStatus::MiniRtcSignalReconnecting == status) {
+    } else if (status == MiniRtcSignalReconnecting || status == MiniRtcSignalServerRestarting) {
       props->signal_connected_ = false;
     } else if (MiniRtcSignalStatus::MiniRtcSignalServerClosed == status) {
       props->signal_connected_ = false;
@@ -356,6 +356,7 @@ void PeerEventHandler::DispatchConnectionStatus(MiniRtcConnectionStatus status,
 
   std::string remote_id = handler->ConnectionKey(user_id, user_id_size);
   const bool disconnected = status == MiniRtcConnectionStatus::MiniRtcConnectionDisconnected ||
+                            status == MiniRtcConnectionProxyRelayUnavailable ||
                             status == MiniRtcConnectionStatus::MiniRtcConnectionFailed ||
                             status == MiniRtcConnectionStatus::MiniRtcConnectionClosed;
   if (status == MiniRtcConnectionStatus::MiniRtcConnectionConnected)
@@ -419,37 +420,36 @@ void PeerEventHandler::DispatchConnectionStatus(MiniRtcConnectionStatus status,
       state.notice.clear();
       state.step = unlock::Step::idle;
     }
-    props->connection_status_.store(status);
+    const auto previous_status = props->connection_status_.exchange(status);
     if (status != MiniRtcConnectionStatus::MiniRtcConnectionConnecting && status != MiniRtcConnectionStatus::MiniRtcConnectionGathering)
       props->connection_auth_.Complete();
 
     switch (status) {
       case MiniRtcConnectionStatus::MiniRtcConnectionConnected: {
-        runtime->ResetRemoteServiceStatus(*props);
-        {
+        if (previous_status != MiniRtcConnectionStatus::MiniRtcConnectionConnected) {
+          runtime->ResetRemoteServiceStatus(*props);
           std::lock_guard lock(props->remote_cursor_state_mutex_);
           props->remote_cursor_state_ = {};
           props->cursor_images_.Clear();
           props->remote_cursor_state_received_ = false;
           props->cursor_presentation_ = {};
         }
-        {
-          const auto msg = runtime->BuildHostInformation(true,
-              runtime->remote_resolutions_.Get(props->device_preference_key_));
-          const int ret =
-              MiniRtcSendReliableDataFrame(props->peer_, msg.data(), msg.size(),
-                                    runtime->control_data_label_.c_str());
-          if (ret != 0) {
-            LOG_WARN("Host information send failed, ret={}", ret);
-          }
-        }
 
+        // The first HostInfo can arrive before the host is ready to accept it.
+        const auto msg = runtime->BuildHostInformation(true,
+            runtime->remote_display_settings_.GetResolutions(props->device_preference_key_));
+        const int ret = MiniRtcSendReliableDataFrame(
+            props->peer_, msg.data(), msg.size(), runtime->control_data_label_.c_str());
+        if (ret != 0) {
+          LOG_WARN("Host information send failed, ret={}", ret);
+        }
         props->connection_established_ = true;
         props->was_connected_ = true;
         props->recent_connection_dirty_ = true;
         break;
       }
       case MiniRtcConnectionStatus::MiniRtcConnectionDisconnected:
+      case MiniRtcConnectionProxyRelayUnavailable:
       case MiniRtcConnectionStatus::MiniRtcConnectionFailed:
       case MiniRtcConnectionStatus::MiniRtcConnectionClosed: {
         runtime->keyboard_.ReleaseRemotePressedKeys(remote_id,
@@ -471,6 +471,7 @@ void PeerEventHandler::DispatchConnectionStatus(MiniRtcConnectionStatus status,
         }
         props->net_traffic_stats_.Reset();
         props->received_video_stats_.Reset();
+        props->received_display_ = -1;
         {
           std::lock_guard lock(props->gallery_frame_mutex_);
           props->gallery_video_latency_->Reset();
@@ -787,7 +788,7 @@ void GuiRuntime::AnnounceHostCapabilities(const std::string& id) {
   if (DeferDisplayPublication()) return;
 #endif
   auto message = BuildHostInformation();
-#if defined(_WIN32) || defined(__linux__)
+#if defined(_WIN32) || (defined(__linux__) && !defined(__OHOS__))
   {
     std::lock_guard lock(controller_trust_mutex_);
     const auto it = controller_trust_.find(id);
@@ -802,7 +803,63 @@ void GuiRuntime::AnnounceHostCapabilities(const std::string& id) {
     }
   }
 #endif
+  SendHostInformation(id, std::move(message));
+}
+
+#ifdef __APPLE__
+void GuiRuntime::SyncMacKeyboardInput(const std::vector<std::string>& controllers) {
+  const auto now = std::chrono::steady_clock::now();
+  const bool ime_active = devices_.MacInputMethodActive();
+  std::vector<std::string> changed;
+  {
+    std::shared_lock lock(connection_status_mutex_);
+    for (const auto& id : controllers) {
+      const auto it = controller_hosts_.find(id);
+      if (it == controller_hosts_.end()) continue;
+      const auto& host = it->second;
+      if (host.NeedsKeyEvents(ime_active) != host.advertised_key_events &&
+          now >= host.keyboard_retry_at)
+        changed.push_back(id);
+    }
+  }
+  std::string message;
+  for (const auto& id : changed) {
+    if (!IsAuthorizedController(id)) continue;
+    if (message.empty()) message = BuildHostInformation();
+    SendHostInformation(id, message);
+  }
+}
+#endif
+
+void GuiRuntime::SendHostInformation(const std::string& id, std::string message) {
+#ifdef __APPLE__
+  // A connection callback and a local input-source change can publish concurrently.
+  // Keep the recorded keyboard mode in the same order as the reliable announcements.
+  std::lock_guard publish(mac_host_information_mutex_);
+  bool key_events = false;
+  {
+    std::shared_lock lock(connection_status_mutex_);
+    const auto peer = controller_hosts_.find(id);
+    key_events = peer != controller_hosts_.end() &&
+                 peer->second.NeedsKeyEvents(devices_.MacInputMethodActive());
+  }
+  // Desktop controllers use this bit to choose layout text or key events.
+  // Mobile controllers also need it for text already committed by their IME.
+  if (key_events) {
+    auto info = nlohmann::json::parse(message);
+    info["host_info"]["supports_text_input"] = false;
+    message = info.dump();
+  }
+#endif
   const int ret = SendControllerData(id, message.data(), message.size(), control_data_label_.c_str());
+#ifdef __APPLE__
+  std::unique_lock lock(connection_status_mutex_);
+  if (auto peer = controller_hosts_.find(id); peer != controller_hosts_.end()) {
+    if (ret == 0) peer->second.advertised_key_events = key_events;
+    peer->second.keyboard_retry_at = ret == 0 ? std::chrono::steady_clock::time_point{}
+        : std::chrono::steady_clock::now() + std::chrono::milliseconds(250);
+  }
+#endif
   if (ret != 0) LOG_WARN("Host information send failed, ret={}", ret);
 }
 

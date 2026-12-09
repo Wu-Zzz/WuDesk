@@ -26,6 +26,7 @@
 namespace crossdesk {
 
 class UpdateChecker;
+class UnattendedPower;
 namespace updater { class Controller; }
 
 // Slint application shell. GuiRuntime remains the owner of transport, media,
@@ -37,7 +38,7 @@ public:
 
   int Run(bool login_launch = false);
 #ifdef _WIN32
-  int RunUnattended(void* stop_event, void* heartbeat);
+  int RunUnattended(void* stop_event, UnattendedPower& power);
 #endif
 
 private:
@@ -70,13 +71,20 @@ private:
   void UpdateTickInterval();
 #ifdef _WIN32
   void TickLocalHost();
+  void FinishHostProxySave(uint64_t request, bool accepted);
+  uint64_t host_proxy_save_request_ = 0;
+  bool host_proxy_save_gallery_ = false;
+  int host_proxy_draft_version_ = 0;
+  std::string previous_host_proxy_;
   void PollHostPresence(uint64_t now);
   std::unique_ptr<ServiceQueryWorker> host_presence_worker_;
   uint64_t next_host_presence_query_ = 0;
   std::optional<bool> service_host_online_;
+  bool service_host_restarting_ = false;
   bool service_host_in_other_session_ = false;
 #endif
   void PollUpdateCheck();
+  std::string DiagnosticReport(bool failure) const;
   void ExportDiagnosticLogs();
   void PollDiagnosticExport();
   void ShareLocalCursorState();

@@ -21,12 +21,15 @@
 #include "platform/windows/executable_path.h"
 #include "platform/windows/privacy/privacy_display_off.h"
 #include "platform/windows/gui/slint_backend.h"
+#include "platform/windows/gui/runtime/vb_cable_setup.h"
 #include "platform/windows/runtime_daemon.h"
 #include "platform/windows/service/autostart_control.h"
+#include "platform/windows/virtual_display/usbmmidd_virtual_display.h"
 #include "service_host.h"
 #include "service_lifetime.h"
 #include "shutdown_order.h"
 #include "unattended_config.h"
+#include "unattended_power.h"
 #include "shared_identity.h"
 #endif
 
@@ -80,7 +83,7 @@ void EnsureConsoleForCli() {
 
 void PrintServiceCliUsage() {
   std::cout
-      << "CrossDesk service management commands\n"
+      << "WuDesk service management commands\n"
       << "  --service-install    Install the sibling crossdesk_service.exe\n"
       << "  --service-repair     Update the service path and restart it\n"
       << "  --service-uninstall  Remove the installed Windows service\n"
@@ -199,13 +202,13 @@ int HandleServiceCliCommand(const std::string& command) {
         crossdesk::SharedHostIdentity::GuiPresent() ||
         crossdesk::QueryCrossDeskServiceRegistration(GetSiblingServiceExecutablePath().wstring()) !=
             crossdesk::ServiceRegistrationState::not_installed) {
-      std::cerr << "Close CrossDesk and remove its service before deleting the machine profile.\n";
+      std::cerr << "Close WuDesk and remove its service before deleting the machine profile.\n";
       return 1;
     }
     const auto result = command == "--purge-local-data"
         ? crossdesk::RemoveUninstallData()
         : crossdesk::unattended_detail::RemovePrivateDirectory(crossdesk::UnattendedDataPath());
-    if (result) std::cerr << "Could not delete CrossDesk data (Win32 " << result << ").\n";
+    if (result) std::cerr << "Could not delete WuDesk data (Win32 " << result << ").\n";
     return static_cast<int>(result);
   }
 
@@ -262,9 +265,9 @@ static crossdesk::platform::InstanceResult AcquireInstance(
   std::string error;
   const auto result = guard.TryAcquire(role, error);
   if (result == crossdesk::platform::InstanceResult::kAlreadyRunning) {
-    std::cerr << "CrossDesk is already running for this user.\n";
+    std::cerr << "WuDesk is already running for this user.\n";
   } else if (result == crossdesk::platform::InstanceResult::kError) {
-    std::cerr << "CrossDesk cannot start: " << error << '\n';
+    std::cerr << "WuDesk cannot start: " << error << '\n';
   }
   return result;
 }
@@ -278,7 +281,7 @@ static int ExitForExistingInstance(
       std::cerr << error << '\n';
 #ifdef _WIN32
       MessageBoxW(nullptr,
-                  L"CrossDesk is already running, but its window could not be "
+                  L"WuDesk is already running, but its window could not be "
                   L"activated.\n\nIt may still be starting or be running in "
                   L"another Windows session. Please check the system tray.",
                   L"WuDesk", MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
@@ -299,7 +302,7 @@ static int RunApplication(int argc, char* argv[], bool login_launch) {
   path_manager->CreateDirectories(path_manager->GetCachePath());
 #endif
   crossdesk::get_logger()->info(
-      "CrossDesk executable: {}",
+      "WuDesk executable: {}",
       std::filesystem::path(crossdesk::platform::CurrentExecutablePath()).u8string());
 #endif
 
@@ -459,16 +462,25 @@ int main(int argc, char* argv[]) {
       return 1;
     }
     crossdesk::InitLogger(log_directory.string());
+    crossdesk::UnattendedPower power(wide_name);
     crossdesk::Render render;
-    // Older registered services do not provide a progress event.
-    HANDLE heartbeat = OpenEventW(EVENT_MODIFY_STATE, FALSE,
-                                  (wide_name + L".heartbeat").c_str());
-    const int result = render.RunUnattended(stop, heartbeat);
-    if (heartbeat) CloseHandle(heartbeat);
+    const int result = render.RunUnattended(stop, power);
     CloseHandle(stop);
     return result;
   }
   // Installer maintenance must not start the GUI or the process supervisor.
+  if (argc == 2 && (std::strcmp(argv[1], "--install-display-driver") == 0 ||
+                    std::strcmp(argv[1], "--install-audio-driver") == 0)) {
+    if (!crossdesk::IsAdministratorProcess()) return ERROR_ELEVATION_REQUIRED;
+    crossdesk::PathManager paths("WuDesk");
+    crossdesk::InitLogger(paths.GetLogPath().string(), "crossdesk-driver-setup");
+    if (std::strcmp(argv[1], "--install-audio-driver") == 0)
+      return static_cast<int>(crossdesk::InstallVbCableDriver());
+    std::string error;
+    const auto result = crossdesk::InstallUsbmmiddDriver(crossdesk::LocateUsbmmiddPackage(), &error);
+    if (!error.empty()) crossdesk::get_logger()->warn("Virtual display driver setup: {}", error);
+    return static_cast<int>(result);
+  }
   if (argc == 2 && (std::strcmp(argv[1], "--autostart-migrate") == 0 ||
                     std::strcmp(argv[1], "--autostart-uninstall") == 0)) {
     crossdesk::PathManager paths("WuDesk");

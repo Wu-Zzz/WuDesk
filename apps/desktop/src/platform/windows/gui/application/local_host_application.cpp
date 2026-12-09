@@ -45,20 +45,25 @@ bool GuiRuntime::ForwardUserSessionData(const std::string& id,
   const bool user_control = type == "file_browser" ||
       (stream == control_data_label_ && type == static_cast<int>(ControlType::microphone_request)) ||
       type == static_cast<int>(ControlType::privacy_command);
-  const bool audio = type == static_cast<int>(ControlType::audio_capture);
+  const bool audio = type == static_cast<int>(ControlType::audio_capture) &&
+      action.contains("audio_capture") && action.at("audio_capture").is_boolean();
   uint64_t epoch = 0;
   int64_t connected_at = 0;
   {
     std::lock_guard lock(local_host_state_mutex_);
     const auto found = local_controller_info_.find(id);
     if (found == local_controller_info_.end()) return user_stream || user_control;
-    if (!found->second.contains("epoch")) {
+    // Android can request audio while admission is pending. Keep only the
+    // listening preference; the GUI receives it once this session is admitted.
+    const bool admitted = found->second.contains("epoch");
+    if (admitted && !trusted) return true;
+    if (audio) found->second["legacy_audio"] = action.at("audio_capture");
+    if (!admitted) {
       // The first status snapshot after admission will carry this metadata.
       // Commands and user data must not reach the GUI before then.
       if (host_info) found->second["host_info"] = std::move(action);
       return user_stream || user_control;
     }
-    if (!trusted) return true;
     epoch = found->second.at("epoch");
     connected_at = found->second.value("connected_at", int64_t{0});
     if (host_info) found->second["host_info"] = action;
@@ -104,6 +109,7 @@ void GuiRuntime::PublishLocalHostStatus() {
     password_pending = password_change_pending_ || credential_recovery_in_progress_;
   }
   Json status{{"op", "status"}, {"online", signal_connected_.load()},
+      {"server_restarting", signal_status_ == MiniRtcSignalServerRestarting},
       {"identity", settings_.ActiveIdentity()}, {"self_hosted", config_center_->IsSelfHosted()},
       {"controllers", std::move(controllers)},
       {"capture", screen_capturer_is_started_ && host_capture_tick_ != 0 &&
@@ -124,6 +130,10 @@ void GuiRuntime::PublishLocalHostStatus() {
     // The GUI reads these fixed log files under its own Windows token.
     const auto directory = std::filesystem::path(dll_log_path_).u8string();
     status["diagnostic_log_directory"] = std::string(directory.begin(), directory.end());
+    // The WGC DLL, service and session helpers use PathManager under their
+    // process account, independently of the unattended runtime's log sink.
+    const auto components = path_manager_->GetLogPath().u8string();
+    status["diagnostic_component_log_directory"] = std::string(components.begin(), components.end());
     status["config"] = config_center_->ExportSharedHostConfig();
     auto& trusted = status["trusted"] = Json::array();
     if (trusted_devices_)
@@ -153,6 +163,7 @@ void GuiApplication::PollHostPresence(uint64_t now) {
         status.contains("online") && status["online"].is_boolean() &&
         status.contains("session_id") && status["session_id"].is_number_unsigned()) {
       service_host_online_ = status["online"].get<bool>();
+      service_host_restarting_ = status.contains("server_restarting") && status["server_restarting"] == true;
       service_host_in_other_session_ = !IsCurrentProcessSession(status["session_id"].get<DWORD>());
     }
   }
@@ -358,8 +369,12 @@ void GuiApplication::TickLocalHost() {
             devices_.SetNativeCursorPolicy(message.value("privacy_on_connect", true),
                                            host_cursor_preference_);
             ok = PublishSharedIdentity(true);
-            ApplySettingsFromConfig(reconnect);
-            TickControllerTrust();
+            if (ok) {
+              ApplySettingsFromConfig(reconnect);
+              TickControllerTrust();
+            } else {
+              config_center_->ApplySharedHostConfig(previous, nullptr, false, true);
+            }
           }
           if (!local_host_->Send({{"op", "config_result"}, {"ok", ok},
                                   {"request", message.at("request")}})) {
@@ -491,6 +506,8 @@ void GuiApplication::TickLocalHost() {
         signal_connected_ = online;
         device_presence_cache_.SetSignalConnected(online);
         signal_status_ = online ? MiniRtcSignalConnected : MiniRtcSignalReconnecting;
+        if (!online && IdConnectionsAllowed() && status.value("server_restarting", false))
+          signal_status_ = MiniRtcSignalServerRestarting;
         if (pending_local_config_.is_null()) {
           if (local_host_status_.config_dirty) {
             const auto& config = status.at("config").get_ref<const std::string&>();
@@ -532,6 +549,9 @@ void GuiApplication::TickLocalHost() {
               applied = false;
               continue;
             }
+            const auto audio = info.find("legacy_audio");
+            if (audio != info.end() && audio->is_boolean())
+              preview_subscriptions_.RestoreLegacyAudio(id, audio->get<bool>());
             if (info.contains("verified")) {
               std::lock_guard lock(controller_trust_mutex_);
               auto& trust = controller_trust_[id];
@@ -597,8 +617,12 @@ void GuiApplication::TickLocalHost() {
         }
       } else if (op == "config_result") {
         if (!pending_local_config_.is_null() && message.at("request") == pending_local_config_.at("request")) {
+          const bool accepted = message.value("ok", false);
           pending_local_config_ = Json{};
           local_host_status_.config_dirty = local_host_status_.identity_dirty = true;
+          FinishHostProxySave(message.at("request").get<uint64_t>(), accepted);
+          if (!accepted)
+            error(localization::Literal("保存失败，请重试", localization_language_index_));
         }
       } else if (op == "error") {
         error(message.at("message"));

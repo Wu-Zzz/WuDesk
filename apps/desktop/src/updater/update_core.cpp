@@ -186,7 +186,8 @@ void VerifyPackage(const fs::path& file, const Artifact& artifact) {
 }
 
 void DownloadPackage(const Artifact& artifact, const fs::path& destination,
-                     std::atomic<int>& progress, const std::atomic<bool>& cancel) {
+                     std::atomic<int>& progress, const std::atomic<bool>& cancel, const HttpProxyRoute& proxy) {
+  if (!proxy.valid) throw std::runtime_error("Update proxy configuration unavailable");
   const auto path = ReleasePath(artifact.version, artifact.filename);
   if (artifact.filename != ExpectedFilename(artifact.platform, artifact.version) ||
       artifact.url != std::string(kDownloadOrigin) + path)
@@ -194,42 +195,56 @@ void DownloadPackage(const Artifact& artifact, const fs::path& destination,
   std::ofstream file(destination, std::ios::binary | std::ios::trunc);
   if (!file) throw std::runtime_error("Cannot create update download");
   std::uint64_t received = 0;
-  auto fetch = [&](const char* origin, const std::string& target) {
-    httplib::Client client(origin);
-    ConfigureUpdateNetwork(client, origin);
-    client.set_connection_timeout(10);
-    client.set_read_timeout(30);
-    client.set_write_timeout(10);
-    client.set_max_timeout(std::chrono::minutes(30));
-    client.set_follow_location(false);
-    bool redirect = false;
-    return client.Get(target.c_str(),
-        [&](const httplib::Response& headers) {
-          redirect = headers.status == 302;
-          return !cancel.load() && (redirect || headers.status == 200);
-        },
-        [&](const char* data, std::size_t length) {
-          if (cancel.load()) return false;
-          if (redirect) return true;
-          if (length > artifact.size - received) return false;
-          file.write(data, static_cast<std::streamsize>(length));
-          received += length;
-          progress.store(static_cast<int>(received * 100 / artifact.size));
-          return static_cast<bool>(file);
-        });
+  const auto receive = [&](const char* data, std::size_t length) {
+    if (cancel.load() || length > artifact.size - received) return false;
+    file.write(data, static_cast<std::streamsize>(length));
+    received += length;
+    progress.store(static_cast<int>(received * 100 / artifact.size));
+    return static_cast<bool>(file);
   };
-  auto response = fetch(kDownloadOrigin, path);
-  if (response && response->status == 302 && !cancel.load()) {
-    // Follow only the single HTTPS redirect to GitHub's release asset host.
-    const auto location = response->get_header_value("Location");
+  bool success;
+  const auto asset_path = [](const std::string& location) {
     const std::string origin(kAssetOrigin);
     if (location.rfind(origin + "/", 0) != 0 ||
         location.find_first_of("\r\n\\# ") != std::string::npos)
       throw std::runtime_error("Unexpected GitHub asset redirect");
-    response = fetch(kAssetOrigin, location.substr(origin.size()));
+    return location.substr(origin.size());
+  };
+  if (!proxy.url.empty()) {
+    const auto cancelled = [&] { return cancel.load(); };
+    auto result = GetViaProxy(proxy, artifact.url, false, 1800, receive, cancelled);
+    if (result.status == 302 && !cancelled()) {
+      const auto target = asset_path(result.redirect_url);
+      result = GetViaProxy(proxy, std::string(kAssetOrigin) + target, false, 1800, receive, cancelled);
+    }
+    success = result.ok;
+  } else {
+    auto fetch = [&](const char* origin, const std::string& target) {
+      httplib::Client client(origin);
+      ConfigureUpdateNetwork(client, origin);
+      client.set_connection_timeout(10);
+      client.set_read_timeout(30);
+      client.set_write_timeout(10);
+      client.set_max_timeout(std::chrono::minutes(30));
+      client.set_follow_location(false);
+      bool redirect = false;
+      return client.Get(target.c_str(),
+          [&](const httplib::Response& headers) {
+            redirect = headers.status == 302;
+            return !cancel.load() && (redirect || headers.status == 200);
+          },
+          [&](const char* data, std::size_t length) {
+            if (cancel.load()) return false;
+            return redirect || receive(data, length);
+          });
+    };
+    auto response = fetch(kDownloadOrigin, path);
+    if (response && response->status == 302 && !cancel.load())
+      response = fetch(kAssetOrigin, asset_path(response->get_header_value("Location")));
+    success = response && response->status == 200;
   }
   file.close();
-  if (!response || response->status != 200 || !file || received != artifact.size || cancel.load())
+  if (!success || !file || received != artifact.size || cancel.load())
     throw std::runtime_error(cancel.load() ? "Update cancelled" : "Update download failed");
   VerifyPackage(destination, artifact);
 }

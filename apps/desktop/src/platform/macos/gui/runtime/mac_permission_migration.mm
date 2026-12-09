@@ -94,7 +94,7 @@ MacPermissionMigrationResult Migrate(bool retry) {
   }
   if (![NSBundle.mainBundle.bundlePath isEqualToString:@(app_path.c_str())]) return {};
   if (geteuid() == 0) {
-    throw std::runtime_error("Run CrossDesk as the logged-in user to migrate permissions");
+    throw std::runtime_error("Run WuDesk as the logged-in user to migrate permissions");
   }
 
   platform::SingleInstanceGuard guard("WuDeskPermissionMigration");
@@ -107,19 +107,25 @@ MacPermissionMigrationResult Migrate(bool retry) {
       URLForDirectory:NSApplicationSupportDirectory inDomain:NSUserDomainMask
       appropriateForURL:nil create:YES error:nullptr];
   if (!support) throw std::runtime_error("Cannot find the user's application support directory");
-  const std::filesystem::path directory =
-      std::filesystem::path(support.fileSystemRepresentation) / "WuDesk" / "PermissionMigration";
+  const std::filesystem::path support_directory(support.fileSystemRepresentation);
+  // Older installers could leave the WuDesk directory owned by root.
+  const auto directory = support_directory / "io.github.wu-zzz.wudesk" / "PermissionMigration";
   private_file::EnsureDirectory(directory, true);
   const auto state_file = directory / "progress.json";
+  auto previous_file = state_file;
+  if (!std::filesystem::exists(state_file)) {
+    previous_file = support_directory / "WuDesk" / "PermissionMigration" / "progress.json";
+  }
   json state = {{"schema", 1}, {"migration_id", generation}, {"services", json::object()}};
-  if (std::filesystem::exists(state_file)) {
-    state = json::parse(private_file::Read(state_file));
+  if (std::filesystem::exists(previous_file)) {
+    state = json::parse(private_file::Read(previous_file));
     if (state.at("schema") != 1 || !state.at("services").is_object()) {
       throw std::runtime_error("Invalid per-user permission migration progress");
     }
     if (state.at("migration_id") != generation) {
       state = {{"schema", 1}, {"migration_id", generation}, {"services", json::object()}};
     }
+    if (previous_file != state_file) private_file::Write(state_file, state.dump());
   }
 
   MacPermissionMigrationResult result;

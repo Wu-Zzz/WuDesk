@@ -109,7 +109,56 @@ void ConfigureLinuxCaCerts(httplib::Client* cli) {
 }
 #endif
 
+constexpr char kManifestPath[] = "/Wu-Zzz/WuDesk/releases/latest/download/mesh-version.json";
+
+UpdateCheckResult ParseManifest(const std::string& body) {
+  try {
+    const auto manifest = nlohmann::json::parse(body);
+    auto info = ParseVersionInfo(manifest);
+    if (info) {
+      info->download_url = "https://github.com/Wu-Zzz/WuDesk/releases/latest";
+#if (defined(__APPLE__) || defined(_WIN32)) && !CROSSDESK_PORTABLE
+      // Offer in-app installation only for the exact version shown in the UI.
+      // An unsigned or invalid entry must keep manual download available.
+      const auto platform = updater::PlatformKey(updater::ExecutablePath());
+      const auto envelope = updater::SignedDownload(body, platform);
+      if (!envelope.empty()) {
+        try {
+          const auto artifact = updater::VerifyEnvelope(
+              envelope, updater::PublicKey(), platform, updater::BuildVersion());
+          if (artifact.version == info->version) info->update_envelope = envelope;
+        } catch (const std::exception&) {
+          LOG_WARN("WuDesk package metadata did not pass verification");
+        }
+      }
+#endif
+      LOG_INFO("Fetched version.json: latest_version={}, releaseDate={}, patch={}",
+               info->version, info->release_date, info->patch);
+      return std::move(*info);
+    }
+    LOG_WARN("version.json does not contain a valid version");
+  } catch (const std::exception& e) {
+    LOG_WARN("Failed to parse version.json: {}", e.what());
+  }
+  return UpdateCheckError::Failed;
+}
+
 }  // namespace
+
+UpdateCheckResult CheckUpdateViaProxy(const HttpProxyRoute& proxy) {
+  if (!proxy.valid) return UpdateCheckError::Failed;
+  if (proxy.url.empty()) return CheckUpdate();
+  std::string body;
+  const auto result = GetViaProxy(proxy, std::string("https://") + kUpdateServerHost + kManifestPath,
+      true, 15, [&](const char* bytes, size_t n) {
+        if (n > 1024 * 1024 - body.size()) return false;
+        body.append(bytes, n);
+        return true;
+      });
+  if (result.ok) return ParseManifest(body);
+  LOG_WARN("Proxied version check failed: CONNECT={} HTTP={}", result.connect_status, result.status);
+  return result.certificate_error ? UpdateCheckError::CertificateVerification : UpdateCheckError::Failed;
+}
 
 UpdateCheckResult CheckUpdate() {
   const auto origin = std::string("https://") + kUpdateServerHost;
@@ -129,48 +178,20 @@ UpdateCheckResult CheckUpdate() {
   ConfigureLinuxCaCerts(&cli);
 #endif
 
-  constexpr auto path = "/Wu-Zzz/WuDesk/releases/latest/download/mesh-version.json";
   const auto deadline = std::chrono::steady_clock::now() + budget;
-  auto res = cli.Get(path);
+  auto res = cli.Get(kManifestPath);
   // A GitHub release redirect can drop the connection before returning headers.
   // Retry this idempotent GET once, within the original request budget.
   if (!res && res.error() == httplib::Error::Read) {
     const auto remaining = deadline - std::chrono::steady_clock::now();
     if (remaining >= std::chrono::seconds(1)) {
       cli.set_max_timeout(remaining);
-      res = cli.Get(path);
+      res = cli.Get(kManifestPath);
     }
   }
   if (res) {
     if (res->status == 200) {
-      try {
-        const auto manifest = nlohmann::json::parse(res->body);
-        auto info = ParseVersionInfo(manifest);
-        if (info) {
-          info->download_url = "https://github.com/Wu-Zzz/WuDesk/releases/latest";
-#if (defined(__APPLE__) || defined(_WIN32)) && !CROSSDESK_PORTABLE
-          // Offer in-app installation only for the exact version shown in the UI.
-          // An unsigned or invalid entry must keep manual download available.
-          const auto platform = updater::PlatformKey(updater::ExecutablePath());
-          const auto envelope = updater::SignedDownload(res->body, platform);
-          if (!envelope.empty()) {
-            try {
-              const auto artifact = updater::VerifyEnvelope(
-                  envelope, updater::PublicKey(), platform, updater::BuildVersion());
-              if (artifact.version == info->version) info->update_envelope = envelope;
-            } catch (const std::exception&) {
-              LOG_WARN("WuDesk package metadata did not pass verification");
-            }
-          }
-#endif
-          LOG_INFO("Fetched version.json: latest_version={}, releaseDate={}, patch={}",
-                   info->version, info->release_date, info->patch);
-          return std::move(*info);
-        }
-        LOG_WARN("version.json does not contain a valid version");
-      } catch (const std::exception& e) {
-        LOG_WARN("Failed to parse version.json: {}", e.what());
-      }
+      return ParseManifest(res->body);
     } else {
       LOG_WARN("Failed to fetch version.json: HTTP status={}", res->status);
     }

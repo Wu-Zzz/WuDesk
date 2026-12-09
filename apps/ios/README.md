@@ -305,10 +305,9 @@ mode. It supports left, right and middle button drags and scrolling on both axes
 
 The touch pointer and virtual mouse both follow the desktop’s reported cursor shape,
 including text, pointing hand and resize cursors. When the cursor is already in the
-video, iOS hides the local overlay. Custom cursor bitmaps follow the fitted desktop
-size, with at most one screen pixel per source pixel. The click hotspot follows
-the same scale, and pinch zoom keeps the pointer at that on-screen size. Until the bitmap is available,
-the standard shape remains visible.
+video, iOS hides the local overlay. The on-screen arrow is about 15 points tall at any desktop resolution or pinch zoom.
+Custom cursors are sized by their visible pixels, with the click hotspot scaled
+with the artwork. The standard shape appears until the bitmap is available.
 
 ## System keyboard and remote text
 
@@ -565,22 +564,22 @@ prevent viewport gestures.
 
 When zoomed in, moving the pointer toward a screen edge pans the video in
 relative and absolute modes, including with an external mouse or a held virtual
-mouse button. At 1×, continuing outward at the top or bottom of the image still
-pans it vertically. Two-finger swipes scroll the remote app at any zoom level.
+mouse button. At 1×, the video stays in place as the pointer moves, including
+at the edges. Two-finger swipes scroll the remote app at any zoom level.
 Drag with three fingers to pan manually while controlling a device.
 In automatic pan mode, opening the keyboard reveals the last clicked or tapped
 desktop point if the keyboard covers it. Pinching while the keyboard is open
 keeps the gesture under the fingers, then reveals the input row again at the
 new zoom level. Closing the keyboard removes this temporary lift from the
 zoomed view. A manual pan keeps the chosen position.
-With the keyboard open, move the cursor toward the top of the keyboard toolbar
-to bring the desktop underneath it into view. This works at any zoom level,
-including while dragging with a virtual mouse button held.
+When zoomed in with the keyboard open, move the cursor toward the top of the
+keyboard toolbar to bring the desktop underneath it into view. This also works
+while dragging with a virtual mouse button held.
 Panning stops with the pointer movement and retains its position after release.
-At the vertical limit, the visible image occupies at least 20% of the viewport
-height regardless of zoom. If the entire image is shorter than that, its full
-height remains visible. The bounds account for letterboxing. Pinching back to
-1× or switching displays restores the centered view.
+Each axis pans only to reveal content beyond that screen edge. Once the image
+edge reaches the screen edge, movement stops on that axis. An axis that already
+fits keeps its existing margins. Pinching back to 1× or switching displays
+restores the centered view.
 
 ## Touch controls and device validation
 
@@ -589,8 +588,8 @@ remote frame arrives. Drag its top strip to reposition the panel. Enable **Virtu
 in Mouse control to move the pointer and panel together when dragging the strip. In relative mode, tapping the remote view clicks at the arrow tip.
 A two-finger tap right-clicks at the current pointer in relative mode, or at the
 center of the tap in absolute mode. In absolute mode, a one-finger tap clicks at the touched location. The virtual
-left button always clicks at the arrow tip. The right button right-clicks there. With button following and automatic panning enabled, the video pans
-at the screen edges to keep the buttons within reach.
+left button always clicks at the arrow tip. The right button right-clicks there. With button following and automatic panning enabled,
+the zoomed-in desktop pans at the screen edges to keep the buttons within reach.
 Settings and the floating menu share the virtual mouse visibility preference.
 The app remembers your choice across connections and restarts. Showing the bar
 again in the same session restores its position. The bar overlays
