@@ -40,4 +40,4 @@ WuDesk 跟随上游的主版本，使用独立递增的补丁号。桌面端「T
 
 CrossDesk 提供远控协议和媒体组件，Tailscale 提供组网。安装包保留上游版权、许可证以及原生库标识。Android 沿用 `io.github.wuzzz.crossdeskmesh` 和本项目的发布证书，以支持从整合版覆盖升级。当前测试包仍沿用上游图标资源。
 
-Windows 安装包包含 Amyuni Technologies 提供的 USB Mobile Monitor 虚拟显示驱动。详见[驱动许可与使用条件](apps/desktop/resources/windows/usbmmidd_v2/License.txt)。
+Windows 安装包包含 Amyuni Technologies 提供的 USB Mobile Monitor 虚拟显示驱动和 VB-Audio 的 VB-CABLE 虚拟声卡。使用对应功能时按需安装。详见[驱动许可与使用条件](apps/desktop/resources/windows/usbmmidd_v2/License.txt)。

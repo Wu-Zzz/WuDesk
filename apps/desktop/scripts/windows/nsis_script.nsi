@@ -30,7 +30,7 @@ RequestExecutionLevel admin
 !include "MUI.nsh"
 !include "nsDialogs.nsh"
 !define MUI_ABORTWARNING
-!define MUI_WELCOMEPAGE_TEXT "安装程序将安装 WuDesk，并准备 Amyuni 虚拟显示驱动和 VB-Audio 的 VB-CABLE 虚拟声卡。已有驱动将直接复用。$\r$\n$\r$\nVB-CABLE 是捐赠软件，欢迎在 www.vb-cable.com 支持作者或购买许可。"
+!define MUI_WELCOMEPAGE_TEXT "WuDesk 包含 Amyuni 虚拟显示驱动和 VB-Audio 的 VB-CABLE 虚拟声卡，使用相关功能时按需安装。已有驱动将直接复用。$\r$\n$\r$\nVB-CABLE 是捐赠软件，欢迎在 www.vb-cable.com 支持作者或购买许可。"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
@@ -190,7 +190,13 @@ installApp:
     !endif
 !endif
 
+!ifdef CROSSDESK_MESH
+    ; Keep driver setup on demand. Headless and microphone setup already
+    ; handle missing drivers without blocking a normal install or OTA.
+    StrCpy $DriverSetupResult 0
+!else
     Call PrepareBundledDrivers
+!endif
     Call RegisterInstalledService
 
     ; Import the previous user's startup preference after installing service
