@@ -34,7 +34,7 @@ jobs:
       - name: Verify Windows user session after login without external accounts
         shell: pwsh
         run: |
-          go -C ts build -o ../control.exe ../mesh/tests/windows_session/control.go
+          go -C ts test -c -o ../control.exe ../mesh/tests/windows_session/control_test.go
           if ($LASTEXITCODE) { throw 'Control server build failed' }
           curl.exe -fsSL --retry 3 -o package.exe https://github.com/Wu-Zzz/WuDesk/releases/download/wudesk-v1.7.9-1/WuDesk-Windows-x64.exe
           if ((Get-FileHash package.exe).Hash -ne 'a119cf5d8f8c0cf001fdf352b8d8926977836e890eb89290619a3150a394e8db') { throw 'Invalid package' }
