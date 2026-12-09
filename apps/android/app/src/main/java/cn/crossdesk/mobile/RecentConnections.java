@@ -58,8 +58,10 @@ final class RecentConnections {
     }
     String password(String server,String id)throws Exception {
         JSONObject item=find(list(server),id);
+        // Never use an orphaned secret after an opt-out, eviction or interrupted update.
+        if(item==null || !item.optBoolean("remember"))return "";
         if(!id.contains(":") || !NativeSession.isDomainEndpoint(id)) return secrets.get(credential(server,id));
-        if(item==null || !item.optBoolean("remember") || item.optString("credentialRef").isEmpty())return "";
+        if(item.optString("credentialRef").isEmpty())return "";
         String key=fingerprint(server,id);
         String value=secrets.get(boundCredential(server,id,item.getString("credentialRef")));
         return !key.isEmpty() && value.startsWith(key+":") && value.substring(65).matches("[A-Za-z0-9]{6}")
@@ -167,6 +169,7 @@ final class RecentConnections {
             JSONObject dropped = old.optJSONObject(i);
             if (dropped != null && find(result, dropped.optString("id")) == null) {
                 removeBound(server, dropped);
+                secrets.remove(credential(server, dropped.optString("id")));
                 RemotePreviewStore.get(context).remove(server, dropped.optString("id"));
             }
         }

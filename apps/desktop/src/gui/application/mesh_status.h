@@ -2,6 +2,8 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <ctime>
+#include <iomanip>
 #include <string>
 #include <string_view>
 #include <sstream>
@@ -12,8 +14,11 @@ namespace mesh {
 struct Peer {
     std::string name, ip;
     bool online = false;
+    bool recent = false;
+    bool known = true;
     bool operator==(const Peer& other) const {
-        return name == other.name && ip == other.ip && online == other.online;
+        return name == other.name && ip == other.ip && online == other.online &&
+               recent == other.recent && known == other.known;
     }
 };
 struct Status {
@@ -72,7 +77,42 @@ inline std::string login_failure(const std::string& output) {
         return "连接 Tailscale 登录服务器超时，请重新连接。";
     return "Tailscale 登录命令失败，请重新连接。";
 }
-inline Status parse(const std::string& bytes) {
+// A completed WireGuard handshake proves recent reachability, unlike an
+// outbound attempt (Active). Tailscale timestamps include a timezone offset.
+inline bool recent_handshake(const std::string& value, std::time_t now) {
+    if (value.size() < 20 || value.compare(0, 4, "1970") < 0) return false;
+    std::tm utc{};
+    std::istringstream input(value);
+    input >> std::get_time(&utc, "%Y-%m-%dT%H:%M:%S");
+    if (input.fail() || input.tellg() != 19) return false;
+    size_t pos = 19;
+    if (value[pos] == '.') {
+        auto end = value.find_first_not_of("0123456789", ++pos);
+        if (end == pos || end == value.npos) return false;
+        pos = end;
+    }
+    int offset = 0;
+    if (value.substr(pos) != "Z") {
+        if (value.size() != pos + 6 || (value[pos] != '+' && value[pos] != '-') ||
+            value[pos+3] != ':') return false;
+        auto pair = [&](size_t start) {
+            auto a = value[start] - '0', b = value[start+1] - '0';
+            return a >= 0 && a <= 9 && b >= 0 && b <= 9 ? 10*a+b : 99;
+        };
+        int hours = pair(pos+1), minutes = pair(pos+4);
+        if (hours > 23 || minutes > 59) return false;
+        offset = (value[pos] == '-' ? -1 : 1) * (hours*3600 + minutes*60);
+    }
+#ifdef _WIN32
+    const auto stamp = _mkgmtime(&utc);
+#else
+    const auto stamp = timegm(&utc);
+#endif
+    const auto age = std::difftime(now, stamp) + offset;
+    return stamp >= 0 && age >= 0 && age < 180;
+}
+
+inline Status parse(const std::string& bytes, std::time_t now = std::time(nullptr)) {
     auto data = command_json(bytes);
     Status out{data.at("BackendState").get<std::string>(), {}, {}};
     // Do not display raw health strings: they can contain URLs and account details.
@@ -98,12 +138,17 @@ inline Status parse(const std::string& bytes) {
             const auto ip = addr.get<std::string>();
             if (!overlay_ipv4(ip)) continue;
             const auto name = p.value("HostName", std::string{});
-            out.peers.push_back({name.empty() ? ip : name, ip, p.contains("Online") && p["Online"] == true});
+            const bool known = p.contains("Online") && p["Online"].is_boolean();
+            const bool online = known && p["Online"] == true;
+            const bool recent = !online && p.contains("LastHandshake") && p["LastHandshake"].is_string() &&
+                recent_handshake(p["LastHandshake"].get_ref<const std::string&>(), now);
+            out.peers.push_back({name.empty() ? ip : name, ip, online, recent, known});
             break;
         }
     }
     std::sort(out.peers.begin(), out.peers.end(), [](const Peer& a, const Peer& b) {
         if (a.online != b.online) return a.online;
+        if (a.recent != b.recent) return a.recent;
         return a.name != b.name ? a.name < b.name : a.ip < b.ip;
     });
     return out;

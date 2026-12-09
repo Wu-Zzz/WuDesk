@@ -127,6 +127,23 @@ def integrate(ts, crossdesk, apk):
     replace(main, '          PrimaryActionButton(onClick = loginAction) {',
             '          loginHelp()\n          PrimaryActionButton(onClick = loginAction) {')
 
+    # A peer can still be reachable while the coordination server reports it offline.
+    shutil.copyfile(Path(__file__).with_name("WuDeskPresence.kt"), views / "WuDeskPresence.kt")
+    status = views.parent / "model/IpnState.kt"
+    replace(status, '      val LastSeen: String? = null,',
+            '      val LastSeen: String? = null,\n      val LastHandshake: String? = null,')
+    activity = views.parent.parent / "MainActivity.kt"
+    replace(activity, '      AppTheme {\n        Surface(color =',
+            '      AppTheme {\n        com.tailscale.ipn.ui.view.WuDeskPresence {\n        Surface(color =')
+    replace(activity, '        // Login actions are app wide.',
+            '        }\n        // Login actions are app wide.')
+    for view in ("MainView.kt", "SearchView.kt"):
+        replace(views / view, 'peer.connectedColor(netmap)', 'peerColor(peer, netmap)')
+    replace(views / "PeerDetails.kt", 'state.node.connectedColor(state.netmap)',
+            'peerColor(state.node, state.netmap)')
+    replace(views / "PeerDetails.kt", 'stringResource(id = state.node.connectedStrRes(state.netmap))',
+            'peerStatus(state.node, state.netmap)')
+
     screen = root / "src/main/java/com/tailscale/ipn/ui/view/PeerDetails.kt"
     replace(screen, '  ) { innerPadding ->\n    LazyColumn(', '''  ) { innerPadding ->
     val context = androidx.compose.ui.platform.LocalContext.current

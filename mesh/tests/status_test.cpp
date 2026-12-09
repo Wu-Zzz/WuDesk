@@ -35,7 +35,22 @@ int main() {
     snapshot["Peer"]["a"]["Online"] = false;
     assert(parse(snapshot.dump()).peers == offline);
     snapshot["Peer"]["a"].erase("Online");
+    auto unknown = parse(snapshot.dump()).peers;
+    assert(!unknown.front().known && !unknown.front().online && unknown != offline);
+    auto& peer = snapshot["Peer"]["a"];
+    peer["Online"] = false;
+    peer["Active"] = true;
     assert(parse(snapshot.dump()).peers == offline);
+    peer["LastHandshake"] = "2026-01-01T08:00:00.123456+08:00";
+    constexpr std::time_t stamp = 1767225600;
+    auto recent = parse(snapshot.dump(), stamp+179).peers;
+    assert(recent.front().recent && !recent.front().online && recent != offline);
+    assert(parse(snapshot.dump(), stamp+180).peers == offline);
+    assert(parse(snapshot.dump(), stamp-1).peers == offline);
+    assert(recent_handshake("2025-12-31T19:00:00-05:00", stamp));
+    assert(recent_handshake("2026-01-01T00:00:00Z", stamp));
+    for (auto bad : {"0001-01-01T00:00:00Z", "2026-01-01T00:00:00.", "2026-01-01T00:00:00+00:99"})
+        assert(!recent_handshake(bad, stamp));
     snapshot["BackendState"] = "Stopped";
     assert(parse(snapshot.dump()).peers.empty());
     bool malformed = false;

@@ -40,7 +40,12 @@ final class SecretStore {
         cipher.updateAAD(scope.getBytes(StandardCharsets.UTF_8));
         return new String(cipher.doFinal(Base64.decode(parts[1], Base64.NO_WRAP)), StandardCharsets.UTF_8);
     }
-    void remove(String scope) { preferences.edit().remove(scope).apply(); }
+    void remove(String scope) {
+        // Finish the deletion before the caller commits the separate history record.
+        if (!preferences.edit().remove(scope).commit()) {
+            android.util.Log.w("WuDesk", "Could not persist credential removal");
+        }
+    }
     void put(String scope, String credential) throws Exception {
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE, key());
