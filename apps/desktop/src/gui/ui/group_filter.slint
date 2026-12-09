@@ -7,6 +7,12 @@ import { FontAwesomeIcons, ControlStyle, IconButton } from "common.slint";
 export component GroupFilter inherits FlatSurface {
     in property <[string]> model;
     in property <int> system-count: 2;
+    in property <string> display-text: root.model[root.current-index];
+    in property <int> primary-count: root.model.length;
+    in property <string> more-label;
+    private property <bool> has-more: root.more-label != "" && root.primary-count < root.model.length;
+    private property <bool> expanded: false;
+    private property <int> visible-count: root.has-more && !root.expanded ? root.primary-count : root.model.length;
     in property <bool> enabled: true;
     // An embedded picker shares its enclosing field's outline and focus state.
     in property <bool> embedded: false;
@@ -28,7 +34,7 @@ export component GroupFilter inherits FlatSurface {
     in property <string> delete-label;
     callback delete-requested(string);
     private property <bool> has-divider: root.system-count > 0 && root.model.length > root.system-count;
-    private property <length> list-height: root.model.length * 26px + (root.has-divider ? 6px : 0px);
+    private property <length> list-height: root.visible-count * 26px + (root.has-more ? 26px : 0px) + (root.has-divider ? 6px : 0px);
     private property <length> visible-height: min(root.list-height, 162px);
     // Fluent's scrollbar expands to 14px over the viewport on hover.
     // Leave a 4px gap between its full track and the option rows.
@@ -61,7 +67,7 @@ export component GroupFilter inherits FlatSurface {
     accessible-value: root.model[root.current-index];
 
     function reveal-selection() {
-        let top = root.current-index * 26px + (root.has-divider && root.current-index >= root.system-count ? 6px : 0px);
+        let top = root.current-index * 26px + (root.has-more && root.current-index >= root.primary-count ? 26px : 0px) + (root.has-divider && root.current-index >= root.system-count ? 6px : 0px);
         if top < -root.scroll-y { root.scroll-y = -top; }
         if top + 26px > -root.scroll-y + root.visible-height {
             root.scroll-y = root.visible-height - top - 26px;
@@ -70,12 +76,14 @@ export component GroupFilter inherits FlatSurface {
     }
     function choose(index: int) {
         if !root.enabled || root.model.length == 0 { return; }
+        if root.has-more && index >= root.primary-count { root.expanded = true; }
         root.current-index = clamp(index, 0, root.model.length - 1);
         root.reveal-selection();
         root.selected(root.current-index);
     }
     public function open-menu() {
         if root.enabled && root.model.length > 0 {
+            root.expanded = root.has-more && root.current-index >= root.primary-count;
             popup-open-timer.running = false;
             root.popup-animation-enabled = false;
             root.popup-progress = 0;
@@ -125,7 +133,7 @@ export component GroupFilter inherits FlatSurface {
         width: parent.width - (root.show-indicator
             ? (root.embedded ? 26px : 36px) : (root.embedded ? 16px : 20px));
         height: parent.height;
-        text: root.model[root.current-index];
+        text: root.display-text;
         color: root.enabled ? root.text-color : #92979f;
         font-size: root.text-size; font-weight: root.text-weight;
         overflow: elide; vertical-alignment: center;
@@ -178,11 +186,31 @@ export component GroupFilter inherits FlatSurface {
                             x: 6px; y: root.system-count * 26px + 3px;
                             width: parent.width - 12px; height: 1px; outline-color: UiSurface.separator;
                         }
+                        if root.has-more: Rectangle {
+                            y: root.primary-count * 26px; height: 26px; width: parent.width;
+                            accessible-role: button;
+                            accessible-label: root.more-label;
+                            accessible-expanded: root.expanded;
+                            accessible-action-default => { more-touch.clicked(); }
+                            background: more-touch.has-hover ? ControlStyle.hover : transparent;
+                            Text {
+                                x: 8px; height: parent.height;
+                                text: (root.expanded ? "▾  " : "▸  ") + root.more-label;
+                                color: #53647c; font-size: 12px; vertical-alignment: center;
+                            }
+                            more-touch := TouchArea {
+                                clicked => {
+                                    root.expanded = !root.expanded;
+                                    root.scroll-y = clamp(root.scroll-y, min(0px, root.visible-height - root.list-height), 0px);
+                                }
+                            }
+                        }
                         for choice[index] in root.model: Rectangle {
+                            visible: index < root.visible-count;
                             private property <bool> renamable: root.rename-label != "" && index >= root.system-count;
                             private property <bool> deletable: root.delete-label != "" && index >= root.system-count;
                             private property <length> actions-width: (self.renamable ? 24px : 0px) + (self.deletable ? 24px : 0px);
-                            y: index * 26px + (root.has-divider && index >= root.system-count ? 6px : 0px);
+                            y: index * 26px + (root.has-more && index >= root.primary-count ? 26px : 0px) + (root.has-divider && index >= root.system-count ? 6px : 0px);
                             width: parent.width; height: 26px; border-radius: UiRadius.control;
                             background: index == root.current-index
                                 ? (option-touch.pressed ? ControlStyle.selected-pressed : option-touch.has-hover ? ControlStyle.selected-hover : ControlStyle.selected)

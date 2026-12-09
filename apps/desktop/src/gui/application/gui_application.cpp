@@ -3613,7 +3613,7 @@ void GuiApplication::Tick() {
     lan_dialog->set_lan_retry_after(retry_after);
     if (auto password = lan_->TakeNewPassword(); !password.empty())
       ui_->main->set_lan_new_password(UiText(password));
-    const auto& available_interfaces = lan_->interfaces();
+    const auto& available_interfaces = lan_->picker_interfaces();
     const auto previous = ui_->main->get_lan_interfaces();
     bool changed = !previous || previous->row_count() != available_interfaces.size();
     for (size_t i = 0; !changed && i < available_interfaces.size(); ++i)
@@ -3624,12 +3624,18 @@ void GuiApplication::Tick() {
       addresses.reserve(available_interfaces.size());
       std::vector<slint::SharedString> labels;
       labels.reserve(available_interfaces.size());
+      int primary_count = 0;
       for (const auto& network_interface : available_interfaces) {
         const auto& ip = network_interface.address;
         addresses.push_back(UiText(ip));
-        labels.push_back(
-            UiText(ip.find(':') == std::string::npos ? ip : "[" + ip + "]"));
+        const bool primary = network_interface.kind != lan::InterfaceKind::Other;
+        if (primary) ++primary_count;
+        const auto type = network_interface.kind == lan::InterfaceKind::Tailscale
+            ? "Tailscale" : primary ? "局域网" : "虚拟或其他";
+        labels.push_back(UiText(std::string(type) + "  " +
+            (ip.find(':') == std::string::npos ? ip : "[" + ip + "]")));
       }
+      ui_->main->set_lan_primary_count(primary_count);
       ui_->main->set_lan_interface_labels(
           std::make_shared<slint::VectorModel<slint::SharedString>>(
               std::move(labels)));
@@ -3640,6 +3646,12 @@ void GuiApplication::Tick() {
     // when a previously missing preferred address returns during a port edit.
     const auto previous_address = std::string(ui_->main->get_lan_listener_ip());
     auto display_address = previous_address.empty() ? address : previous_address;
+    if (previous_address.empty() && !available_interfaces.empty() &&
+        available_interfaces.front().kind != lan::InterfaceKind::Other) {
+      for (const auto& item : available_interfaces)
+        if (item.address == display_address && item.kind == lan::InterfaceKind::Other)
+          display_address = available_interfaces.front().address;
+    }
     int interface_index = -1;
     for (size_t i = 0; i < available_interfaces.size(); ++i)
       if (available_interfaces[i].address == display_address) {

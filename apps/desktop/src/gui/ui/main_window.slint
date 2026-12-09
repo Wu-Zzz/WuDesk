@@ -692,6 +692,8 @@ export component MainWindow inherits Window {
     in-out property <string> lan-listener-port: "52888";
     out property <string> lan-listener-address: root.lan-listener-ip == "" ? "" : (root.lan-listener-ipv6 ? "[" + root.lan-listener-ip + "]" : root.lan-listener-ip) + ":" + root.lan-listener-port;
     in-out property <[string]> lan-interfaces;
+    in property <int> lan-primary-count;
+    private property <string> lan-display-ip: root.lan-listener-ipv6 ? "[" + root.lan-listener-ip + "]" : root.lan-listener-ip;
     in-out property <[string]> lan-interface-labels: root.lan-interfaces;
     in-out property <int> lan-interface-index: 0;
     in-out property <int> lan-interface-draft-index: 0;
@@ -1532,7 +1534,7 @@ export component MainWindow inherits Window {
                         (copy-separator.x - 32px) / (lan-ip-metrics.preferred-width + lan-port-metrics.preferred-width)));
                     lan-ip-metrics := Text {
                         visible: false; accessible-role: none;
-                        text: root.lan-interface-labels[root.lan-interface-draft-index];
+                        text: root.lan-display-ip;
                         font-size: 18px; font-weight: 600;
                     }
                     lan-port-metrics := Text {
@@ -1569,7 +1571,10 @@ export component MainWindow inherits Window {
                         embedded: true; text-size: 18px * local-address-field.lan-font-scale;
                         text-weight: 600; text-color: WorkbenchStyle.text;
                         show-indicator: false;
-                        popup-min-width: max(160px, min(root.width - 80px, lan-ip-metrics.preferred-width + 40px));
+                        popup-min-width: min(440px, root.width - 80px);
+                        display-text: root.lan-display-ip;
+                        primary-count: root.lan-primary-count;
+                        more-label: "其他网络接口";
                         model: root.lan-interface-labels; system-count: 0;
                         current-index <=> root.lan-interface-draft-index;
                         enabled: root.lan-mode && !root.lan-password-pending && root.lan-interfaces.length > 0;

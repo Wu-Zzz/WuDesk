@@ -184,6 +184,7 @@ void SessionManager::SetListenAll(bool enabled) {
     throw;
   }
   interfaces_ = interfaces;
+  picker_interfaces_ = PickerInterfaces(interfaces_);
   listener_errors_.clear();
   listener_warnings_.clear();
 }
@@ -904,6 +905,7 @@ void SessionManager::Tick() {
     const auto local_interfaces = LocalIpInterfaces();
     if (!controller_peer_) {
       interfaces_ = identity_.listen_all() ? local_interfaces : LocalIpInterfaces(true);
+      picker_interfaces_ = PickerInterfaces(interfaces_);
       RefreshListeners();
     }
     for (auto& [_, s] : sessions_)

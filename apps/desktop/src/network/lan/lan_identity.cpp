@@ -323,7 +323,7 @@ std::vector<Interface> EnumerateInterfaces(InterfaceFilter filter) {
   const bool multicast_only = filter == InterfaceFilter::Multicast;
   std::vector<Interface> result;
   const auto append = [&](const sockaddr* native, unsigned index,
-                          unsigned prefix) {
+                          unsigned prefix, InterfaceKind kind) {
     char text[INET6_ADDRSTRLEN]{};
     std::string address;
     if (native->sa_family == AF_INET) {
@@ -348,7 +348,7 @@ std::vector<Interface> EnumerateInterfaces(InterfaceFilter filter) {
       if (v6.sin6_scope_id) address += "%" + std::to_string(v6.sin6_scope_id);
     }
     if (IsIpAddress(address))
-      result.push_back({NormalizeAddress(address), index, prefix});
+      result.push_back({NormalizeAddress(address), index, prefix, kind});
   };
 #ifdef _WIN32
   ULONG bytes = 16384;
@@ -372,22 +372,21 @@ std::vector<Interface> EnumerateInterfaces(InterfaceFilter filter) {
          ((a->Flags & IP_ADAPTER_NO_MULTICAST) || a->IfType == IF_TYPE_TUNNEL ||
           a->IfType == IF_TYPE_PPP)))
       continue;
-    if (physical_only) {
-      if ((a->IfType != IF_TYPE_ETHERNET_CSMACD &&
-           a->IfType != IF_TYPE_IEEE80211) ||
-          a->PhysicalAddressLength == 0)
-        continue;
-      MIB_IF_ROW2 row{};
-      row.InterfaceLuid = a->Luid;
-      if (GetIfEntry2(&row) != NO_ERROR ||
-          !row.InterfaceAndOperStatusFlags.HardwareInterface)
-        continue;
-    }
+    MIB_IF_ROW2 row{};
+    row.InterfaceLuid = a->Luid;
+    const bool physical = (a->IfType == IF_TYPE_ETHERNET_CSMACD ||
+                           a->IfType == IF_TYPE_IEEE80211) && a->PhysicalAddressLength &&
+        GetIfEntry2(&row) == NO_ERROR && row.InterfaceAndOperStatusFlags.HardwareInterface;
+    if (physical_only && !physical) continue;
+    const bool tailscale = (a->FriendlyName && std::wstring_view(a->FriendlyName) == L"Tailscale") ||
+        (a->Description && std::wstring_view(a->Description).find(L"Tailscale") != std::wstring_view::npos);
+    const auto kind = tailscale ? InterfaceKind::Tailscale :
+        physical ? InterfaceKind::Physical : InterfaceKind::Other;
     for (auto* u = a->FirstUnicastAddress; u; u = u->Next) {
       if (!u->Address.lpSockaddr || (u->DadState != IpDadStatePreferred &&
                                      u->DadState != IpDadStateDeprecated))
         continue;
-      append(u->Address.lpSockaddr, a->Ipv6IfIndex, u->OnLinkPrefixLength);
+      append(u->Address.lpSockaddr, a->Ipv6IfIndex, u->OnLinkPrefixLength, kind);
     }
   }
 #else
@@ -412,7 +411,7 @@ std::vector<Interface> EnumerateInterfaces(InterfaceFilter filter) {
                    std::string(a->ifa_name).rfind("en", 0) == 0;
       }
 #else
-    if (physical_only) {
+    {
       std::error_code error;
       physical = std::filesystem::exists(
           std::filesystem::path("/sys/class/net") / a->ifa_name / "device",
@@ -433,7 +432,27 @@ std::vector<Interface> EnumerateInterfaces(InterfaceFilter filter) {
       while (prefix < bits && (mask[prefix / 8] & (0x80 >> (prefix % 8))))
         ++prefix;
     }
-    append(a->ifa_addr, if_nametoindex(a->ifa_name), prefix);
+    const auto name = std::string_view(a->ifa_name);
+    bool tailscale = name == "tailscale0";
+#ifdef __APPLE__
+    // utun is shared by unrelated VPNs. Identify Tailscale by its ULA on
+    // the same tunnel, not by treating every carrier-grade IPv4 as Tailscale.
+    if (name.substr(0, 4) == "utun") {
+      for (auto* link = list; link; link = link->ifa_next) {
+        if (!link->ifa_addr || link->ifa_addr->sa_family != AF_INET6 ||
+            name != link->ifa_name) continue;
+        const auto* ip = reinterpret_cast<const sockaddr_in6*>(link->ifa_addr);
+        constexpr unsigned char prefix6[] = {0xfd, 0x7a, 0x11, 0x5c, 0xa1, 0xe0};
+        if (std::equal(prefix6, prefix6 + sizeof(prefix6), ip->sin6_addr.s6_addr)) {
+          tailscale = true;
+          break;
+        }
+      }
+    }
+#endif
+    append(a->ifa_addr, if_nametoindex(a->ifa_name), prefix,
+           tailscale ? InterfaceKind::Tailscale :
+           physical ? InterfaceKind::Physical : InterfaceKind::Other);
   }
   freeifaddrs(list);
 #endif
@@ -456,6 +475,21 @@ std::vector<Interface> LocalIpInterfaces(bool physical_only) {
 }
 std::vector<Interface> LocalMulticastInterfaces() {
   return EnumerateInterfaces(InterfaceFilter::Multicast);
+}
+std::vector<Interface> PickerInterfaces(std::vector<Interface> interfaces) {
+  interfaces.erase(std::remove_if(interfaces.begin(), interfaces.end(), [](const Interface& i) {
+    return i.address.rfind("169.254.", 0) == 0 ||
+           i.address.rfind("fe80:", 0) == 0;
+  }), interfaces.end());
+  const auto rank = [](const Interface& i) {
+    return (i.kind == InterfaceKind::Other ? 4 : 0) +
+           (i.address.find(':') == std::string::npos ? 0 : 2) +
+           (i.kind == InterfaceKind::Tailscale ? 1 : 0);
+  };
+  std::stable_sort(interfaces.begin(), interfaces.end(), [&](const auto& a, const auto& b) {
+    return rank(a) < rank(b);
+  });
+  return interfaces;
 }
 std::string RandomHex(size_t bytes) {
   std::vector<unsigned char> data(bytes);

@@ -18,10 +18,12 @@
 
 namespace crossdesk::lan {
 inline constexpr unsigned kDefaultDirectPort = 52888;
+enum class InterfaceKind { Physical, Tailscale, Other };
 struct Interface {
   std::string address;
   unsigned ipv6_index = 0;
   unsigned prefix_length = 0;
+  InterfaceKind kind = InterfaceKind::Other;
 };
 struct Target {
   std::string address;
@@ -50,6 +52,8 @@ inline constexpr char kAllInterfaces[] = "::";
 // NICs.
 std::vector<Interface> LocalIpInterfaces(bool physical_only = false);
 std::vector<Interface> LocalMulticastInterfaces();
+// Only the picker uses this list. Never filter sockets or active sessions.
+std::vector<Interface> PickerInterfaces(std::vector<Interface> interfaces);
 std::string RandomHex(size_t bytes);
 bool ValidPassword(const std::string& password);
 bool VerifyLanCertificate(X509* cert);

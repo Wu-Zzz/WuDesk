@@ -81,6 +81,7 @@ class SessionManager {
   ~SessionManager();
   Identity& identity() { return identity_; }
   // Refreshed by Tick; UI and listener maintenance share the same snapshot.
+  const std::vector<Interface>& picker_interfaces() const { return picker_interfaces_; }
   const std::vector<Interface>& interfaces() const { return interfaces_; }
   void SetListenAll(bool enabled);
   unsigned PortFor(const std::string& address) const {
@@ -131,7 +132,7 @@ class SessionManager {
   Identity identity_;
   Hooks hooks_;
   Transport transport_;
-  std::vector<Interface> interfaces_;
+  std::vector<Interface> interfaces_, picker_interfaces_;
   std::map<uint64_t, SessionPtr> sessions_;
   struct AuthJob {
     SessionPtr session;
