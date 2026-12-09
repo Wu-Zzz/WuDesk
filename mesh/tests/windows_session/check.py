@@ -21,18 +21,23 @@ try:
     if up.returncode:
         print('Test login failed',up.returncode, 'timeout' in up.stderr.decode(errors='replace'))
         raise SystemExit(1)
-    print('After login exits, polling only:',sample(7),flush=True)
+    baseline=sample(7)
+    print('After login exits, polling only:',baseline,flush=True)
+    assert all(state in ('Starting','NoState') for state in baseline[-5:])
     watch=subprocess.Popen([cli.with_name('session-test.exe')],stdout=subprocess.PIPE)
     assert watch.stdout.readline().strip()==b'ready', f'subscription startup failed: {watch.wait(timeout=3)}'
     try:
         states=sample(9)
         print('With a current-user subscription:',states,flush=True)
         assert watch.poll() is None and states[-5:]==['Running']*5
-        assert not json.loads(run('debug','prefs').stdout)['ForceDaemon']
+        # Tailscale omits ForceDaemon when false.
+        assert not json.loads(run('debug','prefs').stdout).get('ForceDaemon',False)
     finally:
         if watch.poll() is None:watch.terminate()
         watch.wait(timeout=5)
-    print('After subscription closes:',sample(3))
+    closed=sample(3)
+    print('After subscription closes:',closed)
+    assert closed[-1] in ('Starting','NoState')
 finally:
     server.terminate()
     server.wait(timeout=5)
