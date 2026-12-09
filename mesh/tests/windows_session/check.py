@@ -61,6 +61,33 @@ try:
             labels="".join(row[1] for row in rows or []).replace(" ","")
             assert '已连接' in labels and '离线' in labels, 'Device panel did not report connected'
             print('Packaged WuDesk showed connected on a one-device network.')
+            def read_window():
+                bounds=win32gui.GetWindowRect(window)
+                image=ImageGrab.grab(bounds).convert('RGB')
+                items,_=ocr(np.array(image)[:,:,::-1].copy())
+                return [(label.replace(' ','').lower(),(bounds[0]+round(sum(x for x,_ in box)/4),
+                         bounds[1]+round(sum(y for _,y in box)/4))) for box,label,_ in items or []]
+            def press_label(name):
+                matches=[point for text,point in read_window() if name in text]
+                assert matches, 'Missing control: '+name
+                click(matches[0])
+                time.sleep(1)
+            press_label('关闭')
+            assert not any('离线' in text for text,_ in read_window()), 'Panel did not close'
+            assert sample(7)==['Running']*7, 'Closing the panel dropped the current profile'
+            print('Session remained running for 14 seconds with the device panel closed.')
+            press_label('ip连接')
+            press_label('切换ip')
+            ip=next(v for v in json.loads(run('status','--json').stdout)['TailscaleIPs'] if ':' not in v)
+            choices=read_window()
+            assert not any('169.254.' in text for text,_ in choices)
+            rows=[pt for text,pt in choices if 'tailscale' in text and ip in text]
+            assert rows, 'System tunnel was not labeled in the IP menu'
+            click(rows[0])
+            time.sleep(1)
+            assert any(ip in text for text,_ in read_window()), 'Selected IP not displayed'
+            assert sample(2)==['Running']*2
+            print('Selected the real tunnel address from the IP menu, session remained running.')
         # Tailscale omits ForceDaemon when false.
         assert not json.loads(run('debug','prefs').stdout).get('ForceDaemon',False)
     finally:
