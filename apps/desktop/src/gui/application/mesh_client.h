@@ -8,9 +8,13 @@
 #endif
 
 namespace mesh {
+#ifdef __APPLE__
+inline constexpr char kSystemTailscale[] = "/Applications/Tailscale.app/Contents/MacOS/Tailscale";
+#endif
+
 inline bool use_system_tailscale() {
 #ifdef __APPLE__
-    return SDL_GetPathInfo("/Applications/Tailscale.app/Contents/MacOS/Tailscale", nullptr);
+    return SDL_GetPathInfo(kSystemTailscale, nullptr);
 #else
     return false;
 #endif
@@ -21,7 +25,7 @@ inline std::string cli_path() {
     const auto base = SDL_GetBasePath();
     return base ? std::string(base) + "mesh-cli.exe" : std::string{};
 #elif defined(__APPLE__)
-    if (use_system_tailscale()) return "/Applications/Tailscale.app/Contents/MacOS/Tailscale";
+    if (use_system_tailscale()) return kSystemTailscale;
     return "/Library/PrivilegedHelperTools/CrossDeskMesh/tailscale";
 #else
     return {};
@@ -44,8 +48,15 @@ public:
         if (cli.empty()) return false;
         std::vector<const char*> args{cli.c_str()};
 #ifdef __APPLE__
-        if (cli == "/Library/PrivilegedHelperTools/CrossDeskMesh/tailscale")
+        if (cli == kSystemTailscale) {
+            // The official Mac executable also launches the menu bar app.
+            // Finder-launched parents have no terminal, so explicitly select
+            // CLI mode on this child only. Never time out and kill the GUI.
+            if (login) return false;
+            args.insert(args.begin(), {"/usr/bin/env", "TAILSCALE_BE_CLI=1"});
+        } else {
             args.push_back("--socket=/var/run/crossdesk-mesh.sock");
+        }
 #endif
         if (login) args.insert(args.end(), {"up", "--json", "--timeout=90s"});
         else args.insert(args.end(), {"status", "--json"});

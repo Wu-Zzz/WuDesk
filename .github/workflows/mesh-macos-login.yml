@@ -58,6 +58,7 @@ jobs:
           cli=/Applications/Tailscale.app/Contents/MacOS/Tailscale
           sudo tee "$cli" >/dev/null <<'FIXTURE'
           #!/bin/sh
+          test "${TAILSCALE_BE_CLI:-}" = 1 || exit 1
           test "$*" = "status --json" || exit 1
           count="$HOME/.wudesk-test-polls"
           n=$(cat "$count" 2>/dev/null || echo 0)
