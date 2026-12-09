@@ -7,7 +7,8 @@ int main() {
                     "100.64.1.1:52888","100.064.1.1","100.64.1.", "100.64.1.1.1"})
         assert(!overlay_ipv4(ip));
     auto st = parse(R"({"BackendState":"Running","Peer":{"x":{"HostName":"office-test","Online":true,"TailscaleIPs":["fd7a::1","100.90.10.20"]},"y":{"HostName":"offline","Online":false,"TailscaleIPs":["100.65.2.9"]},"z":{"HostName":"alien","Online":true,"TailscaleIPs":["192.168.1.5"]}}})");
-    assert(st.peers.size() == 1 && st.peers.front().name == "office-test" && st.peers.front().ip == "100.90.10.20");
+    assert(st.peers.size() == 2 && st.peers.front().online && st.peers.front().name == "office-test" && st.peers.front().ip == "100.90.10.20");
+    assert(!st.peers.back().online && st.peers.back().name == "offline" && st.peers.back().ip == "100.65.2.9");
     for (auto url : {"file:///tmp/test","https://login.tailscale.com.attacker.invalid/auth",
                      "https://login.tailscale.com@attacker.invalid/auth", "https://login.tailscale.com/\n"})
         assert(!login_url(url));
@@ -26,10 +27,16 @@ int main() {
         assert(stalled.control_unreachable && stalled.peers.empty());
     }
     auto snapshot = nlohmann::json::parse(R"({"BackendState":"Running","Peer":{"a":{"HostName":"new","Online":false,"TailscaleIPs":["100.64.1.2"]}}})");
-    assert(parse(snapshot.dump()).peers.empty());
+    const auto offline = parse(snapshot.dump()).peers;
+    assert(offline.size() == 1 && !offline.front().online);
     snapshot["Peer"]["a"]["Online"] = true;
-    assert(parse(snapshot.dump()).peers.size() == 1);
+    const auto online = parse(snapshot.dump()).peers;
+    assert(online.size() == 1 && online.front().online && online != offline);
     snapshot["Peer"]["a"]["Online"] = false;
+    assert(parse(snapshot.dump()).peers == offline);
+    snapshot["Peer"]["a"].erase("Online");
+    assert(parse(snapshot.dump()).peers == offline);
+    snapshot["BackendState"] = "Stopped";
     assert(parse(snapshot.dump()).peers.empty());
     bool malformed = false;
     try { parse("truncated"); } catch (const nlohmann::json::exception&) { malformed = true; }

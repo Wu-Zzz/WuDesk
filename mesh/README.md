@@ -8,7 +8,7 @@
 
 桌面端启用 WuDesk 的 IP 直连，打开「Tailscale 设备」并登录。两端登录同一 tailnet 后，选择在线的被控电脑，确认设备指纹并输入这台电脑的直连密码。Android 在 Tailscale 设备详情里点「远程桌面」。被控端可运行 WuDesk 或 CrossDesk，需开启 IP 直连，默认端口为 52888。
 
-Windows 安装器可复用已有的 Tailscale 服务。Mac 安装器检测到官方 Tailscale 时复用其节点，否则启动内置服务。设备窗口每两秒读取在线设备，也可以点击刷新。
+Windows 安装器可复用已有的 Tailscale 服务。Mac 安装器检测到官方 Tailscale 时复用其节点，否则启动内置服务。设备窗口每两秒刷新一次。在线设备排在前面，离线设备保留名称和 IP，上线后可点击连接。
 
 ## 发布规则
 

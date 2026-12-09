@@ -15,6 +15,7 @@ void refresh(Client& client, Window& view) {
             crossdesk::ui::MeshPeer row{};
             row.name = slint::SharedString(p.name.c_str());
             row.ip = slint::SharedString(p.ip.c_str());
+            row.online = p.online;
             model->push_back(row);
         }
         view.set_mesh_peers(model);
@@ -56,7 +57,10 @@ void refresh(Client& client, Window& view) {
             if (st.state == "Running") {
                 client.open_browser = false;
                 client.login_failed = false;
-                const auto label = "Tailscale 已连接 · " + std::to_string(st.peers.size()) + " 台在线设备";
+                const auto online = std::count_if(st.peers.begin(), st.peers.end(),
+                                                  [](const Peer& peer) { return peer.online; });
+                const auto label = "Tailscale 已连接 · " + std::to_string(online) + " 台在线 · " +
+                                   std::to_string(st.peers.size() - online) + " 台离线";
                 view.set_mesh_status(slint::SharedString((st.control_unreachable
                     ? "控制服务器不可达，设备列表可能已过期" : label).c_str()));
             } else if (st.state == "NeedsMachineAuth") {

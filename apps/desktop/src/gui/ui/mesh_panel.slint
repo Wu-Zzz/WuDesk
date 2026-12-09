@@ -1,5 +1,5 @@
 import { Button, ScrollView } from "std-widgets.slint";
-export struct MeshPeer { name: string, ip: string }
+export struct MeshPeer { name: string, ip: string, online: bool }
 export component MeshPanel inherits Rectangle {
     in property <string> status;
     in property <bool> can-login;
@@ -38,9 +38,19 @@ export component MeshPanel inherits Rectangle {
             ScrollView {
                 VerticalLayout {
                     alignment: start; spacing: 5px;
-                    for device in root.peers: Button {
-                        text: device.name + "   " + device.ip;
-                        clicked => { root.connect-peer(device.ip); }
+                    for device in root.peers: HorizontalLayout {
+                        spacing: 10px;
+                        Text {
+                            text: device.online ? "在线" : "离线";
+                            color: device.online ? #14744f : #657186;
+                            font-size: 13px; vertical-alignment: center;
+                        }
+                        Button {
+                            horizontal-stretch: 1;
+                            text: device.name + "   " + device.ip;
+                            enabled: device.online;
+                            clicked => { if device.online { root.connect-peer(device.ip); } }
+                        }
                     }
                 }
             }

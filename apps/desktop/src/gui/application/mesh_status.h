@@ -11,7 +11,10 @@
 namespace mesh {
 struct Peer {
     std::string name, ip;
-    bool operator==(const Peer& other) const { return name == other.name && ip == other.ip; }
+    bool online = false;
+    bool operator==(const Peer& other) const {
+        return name == other.name && ip == other.ip && online == other.online;
+    }
 };
 struct Status {
     std::string state, auth_url;
@@ -88,18 +91,19 @@ inline Status parse(const std::string& bytes) {
     if (login_url(url)) out.auth_url = url;
     if (out.state != "Running" || !data.contains("Peer") || !data["Peer"].is_object()) return out;
     for (const auto& p : data["Peer"]) {
-        if (!p.is_object() || !p.value("Online", false) || !p.contains("TailscaleIPs") ||
+        if (!p.is_object() || !p.contains("TailscaleIPs") ||
             !p["TailscaleIPs"].is_array()) continue;
         for (const auto& addr : p["TailscaleIPs"]) {
             if (!addr.is_string()) continue;
             const auto ip = addr.get<std::string>();
             if (!overlay_ipv4(ip)) continue;
             const auto name = p.value("HostName", std::string{});
-            out.peers.push_back({name.empty() ? ip : name, ip});
+            out.peers.push_back({name.empty() ? ip : name, ip, p.contains("Online") && p["Online"] == true});
             break;
         }
     }
     std::sort(out.peers.begin(), out.peers.end(), [](const Peer& a, const Peer& b) {
+        if (a.online != b.online) return a.online;
         return a.name != b.name ? a.name < b.name : a.ip < b.ip;
     });
     return out;
