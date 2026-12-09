@@ -31,7 +31,9 @@ jobs:
           python -m pip install -q pywin32 pillow rapidocr-onnxruntime
           if ($LASTEXITCODE) { throw 'UI test dependencies unavailable' }
           $installer = Resolve-Path bundle/WuDesk-Windows-x64.exe
-          if ((Start-Process $installer '/S' -Wait -PassThru).ExitCode) { throw 'Install failed' }
+          $code = (Start-Process $installer '/S' -Wait -PassThru).ExitCode
+          if ($code -eq 3010) { Write-Host 'Driver setup requires restart' }
+          elseif ($code -ne 0) { throw "Installer exited $code" }
           $dir = @("$env:ProgramFiles\\WuDesk", "${env:ProgramFiles(x86)}\\WuDesk") | Where-Object { Test-Path "$_\\WuDesk.exe" } | Select-Object -First 1
           if (!$dir) { throw 'WuDesk missing' }
           python mesh/tests/windows_login_ui.py "$dir"

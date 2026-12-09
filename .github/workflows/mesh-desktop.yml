@@ -118,7 +118,7 @@ jobs:
           if (!$official) { throw 'Original service missing' }
           $pkg = Resolve-Path bundle/WuDesk-Windows-x64.exe
           $p = Start-Process -FilePath $pkg -ArgumentList '/S' -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "Installer exited $($p.ExitCode)" }
+          if ($p.ExitCode -notin @(0,3010)) { throw "Installer exited $($p.ExitCode)" }
           $appPaths = @("${env:ProgramFiles(x86)}\WuDesk", "$env:ProgramFiles\WuDesk")
           $app = $appPaths | Where-Object { Test-Path "$_\mesh-cli.exe" } | Select-Object -First 1
           if (!$app) { throw "Bundled CLI missing" }
