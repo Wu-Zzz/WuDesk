@@ -48,7 +48,7 @@ def main():
     component = shell("cmd", "package", "resolve-activity", "--brief", *command).strip().splitlines()[-1]
     assert component == PACKAGE + "/cn.crossdesk.mobile.WuDeskLauncher", component
     shell("am", "force-stop", PACKAGE)
-    shell("am", "start", "-W", *command[:-2], "-n", component)
+    shell("am", "start", *command[:-2], "-n", component)
     wait_activity(HOME)
     nodes = controls()
     # Exercise the offline home without accepting a policy or signing into a VPN.
