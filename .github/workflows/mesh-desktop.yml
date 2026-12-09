@@ -24,6 +24,7 @@ on:
         type: string
         description: Optional exact source commit to rebuild
 permissions:
+  actions: read
   contents: read
 jobs:
   build:
@@ -39,29 +40,37 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ inputs.build_ref || github.sha }}
-      - uses: actions/setup-go@v6
+      - uses: actions/download-artifact@v6
         with:
-          go-version: '1.27.4'
-          cache: false
-      - uses: xmake-io/github-action-setup-xmake@v1
-        with:
-          xmake-version: '3.1.1'
-      - name: Set up macOS build tools
-        if: runner.os == 'macOS'
-        run: |
-          xcode=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
-          if test -n "$xcode"; then sudo xcode-select -s "$xcode"; fi
-          xcodebuild -version
+          name: WuDesk-Windows-x64
+          path: bundle
+          run-id: 48218311024
+          github-token: ${{ github.token }}
       - name: Set up Windows packager
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           choco install nsis --no-progress -y
           "${env:ProgramFiles(x86)}\NSIS" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
-      - name: Build two components and package
-        env:
-          MACOSX_DEPLOYMENT_TARGET: '14.0'
-        run: python mesh/build.py
+      - name: Repack verified 1.7.9-1 binaries with driver setup deferred
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pkg = 'bundle/WuDesk-Windows-x64.exe'
+          if ((Get-FileHash $pkg).Hash -ne 'de55095b475c9ab5575dbed7c63e10d75cf4de22b49b2679fe900803147aa168') { throw "Unexpected payload" }
+          7z x -y -obundle/extracted $pkg
+          if ($LASTEXITCODE) { throw "Extraction failed" }
+          $release = 'build/windows/x64/release'
+          $network = 'build/mesh/payload'
+          New-Item -ItemType Directory -Force $release,$network,dist | Out-Null
+          Copy-Item -LiteralPath 'bundle/extracted/$PLUGINSDIR/mesh' -Destination 'bundle/network' -Recurse
+          Copy-Item 'bundle/network/*' $network
+          Move-Item 'bundle/extracted/mesh-cli.exe' "$network/tailscale.exe"
+          Move-Item 'bundle/extracted/WuDesk.exe' "$release/crossdesk.exe"
+          Get-ChildItem bundle/extracted | Where-Object Name -ne '$PLUGINSDIR' | Copy-Item -Destination $release -Recurse
+          & ./apps/desktop/scripts/windows/pkg_x64.ps1 1.7.9-1 -Mesh
+          if ($LASTEXITCODE) { throw "Packaging failed" }
+          Copy-Item 'apps/desktop/scripts/windows/crossdesk-win-x64-1.7.9-1.exe' 'dist/WuDesk-Windows-x64.exe'
       - uses: actions/upload-artifact@v6
         with:
           name: WuDesk-${{ matrix.platform }}
