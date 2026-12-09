@@ -7,6 +7,9 @@ template<class Window>
 void refresh(Client& client, Window& view) {
     using namespace std::chrono;
     const auto now = steady_clock::now();
+#ifdef _WIN32
+    client.session.maintain(view.get_mesh_panel_open());
+#endif
     view.set_mesh_system(client.system);
     auto replace_peers = [&](const std::vector<Peer>& peers) {
         if (client.displayed == peers) return;

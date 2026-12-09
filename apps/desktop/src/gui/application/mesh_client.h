@@ -5,6 +5,7 @@
 #include <optional>
 #ifdef _WIN32
 #include "mesh_windows_command.h"
+#include "mesh_windows_session.h"
 #endif
 
 namespace mesh {
@@ -114,6 +115,9 @@ private:
 
 class Client {
 public:
+#ifdef _WIN32
+    WindowsSession session;
+#endif
     Command status, login;
     std::vector<Peer> displayed;
     std::chrono::steady_clock::time_point next{};

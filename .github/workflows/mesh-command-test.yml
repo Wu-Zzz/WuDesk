@@ -40,4 +40,7 @@ jobs:
           if ((Get-FileHash package.exe).Hash -ne 'a119cf5d8f8c0cf001fdf352b8d8926977836e890eb89290619a3150a394e8db') { throw 'Invalid package' }
           if ((Start-Process .\package.exe '/S' -Wait -PassThru).ExitCode) { throw 'Install failed' }
           $dir = "$env:ProgramFiles\WuDesk"
+          cl /EHsc /std:c++17 /Iapps/desktop/src/gui/application mesh/tests/windows_session/session.cpp Advapi32.lib /Fe:session-test.exe
+          if ($LASTEXITCODE) { throw 'Windows session test compilation failed' }
+          Copy-Item session-test.exe "$dir/session-test.exe"
           python mesh/tests/windows_session/check.py "$dir"

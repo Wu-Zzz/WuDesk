@@ -19,11 +19,11 @@ try:
     assert server.poll() is None
     up=run('up','--login-server=http://127.0.0.1:17981','--accept-dns=false','--timeout=30s')
     if up.returncode:
-        print('Test login failed',up.returncode,up.stderr.decode(errors='replace')[:160])
+        print('Test login failed',up.returncode, 'timeout' in up.stderr.decode(errors='replace'))
         raise SystemExit(1)
     print('After login exits, polling only:',sample(7),flush=True)
-    watch=subprocess.Popen([cli,'debug','watch-ipn','--peer-changes=false','--peer-patches=false'],
-                            stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=subprocess.CREATE_NO_WINDOW)
+    watch=subprocess.Popen([cli.with_name('session-test.exe')],stdout=subprocess.PIPE)
+    assert watch.stdout.readline().strip()==b'ready', f'subscription startup failed: {watch.wait(timeout=3)}'
     try:
         states=sample(9)
         print('With a current-user subscription:',states,flush=True)
