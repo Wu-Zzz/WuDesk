@@ -124,6 +124,7 @@ public:
 #endif
     Command status, login;
     std::vector<Peer> displayed;
+    std::chrono::steady_clock::time_point watch_path_until{};
     std::chrono::steady_clock::time_point next{};
     std::chrono::steady_clock::time_point login_started{};
     std::string pending_url;

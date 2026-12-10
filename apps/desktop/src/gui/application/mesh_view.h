@@ -99,7 +99,7 @@ void refresh(Client& client, Window& view) {
         } catch (const std::exception&) { unavailable(); }
     }
     view.set_mesh_has_login_url(!client.pending_url.empty());
-    if (view.get_mesh_panel_open() && !client.status.active() && now >= client.next) {
+    if ((view.get_mesh_panel_open() || now < client.watch_path_until) && !client.status.active() && now >= client.next) {
         client.next = now + (client.login.active() ? seconds(1) : seconds(2));
         client.system = use_system_tailscale();
         if (!client.status.start(false)) unavailable();

@@ -156,6 +156,14 @@ def integrate(ts, crossdesk, apk):
     status = views.parent / "model/IpnState.kt"
     replace(status, '      val LastSeen: String? = null,',
             '      val LastSeen: String? = null,\n      val LastHandshake: String? = null,')
+    application = views.parent.parent / "App.kt"
+    replace(application, "libtailscale.AppContext, ViewModelStoreOwner {",
+            "libtailscale.AppContext, ViewModelStoreOwner, cn.crossdesk.mobile.MeshStatus {")
+    replace(application, "  fun getLibtailscaleApp(): libtailscale.Application {",
+            """  override fun meshStatus(): ByteArray? =
+      getLibtailscaleApp().callLocalAPI(2000L, "GET", "/localapi/v0/status", null).bodyBytes()
+
+  fun getLibtailscaleApp(): libtailscale.Application {""")
     activity = views.parent.parent / "MainActivity.kt"
     replace(activity, '      AppTheme {\n        Surface(color =',
             '      AppTheme {\n        com.tailscale.ipn.ui.view.WuDeskPresence {\n        Surface(color =')

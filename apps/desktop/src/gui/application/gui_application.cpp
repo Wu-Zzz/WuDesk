@@ -42,6 +42,8 @@
 
 #include "crossdesk_ui.h"
 #include "mesh_view.h"
+#include "network/lan/lan_routes.h"
+#include "common/private_file.h"
 #include "fa_solid_900.h"
 #include "features/about/about_catalog.h"
 #include "features/feedback/diagnostic_export.h"
@@ -1567,6 +1569,12 @@ struct GuiApplication::SlintUi {
   int localized_language = -1;
   LoginLaunchTrayPolicy login_launch_tray;
   mesh::Client mesh_client;
+  std::string route_original, route_pin;
+  std::vector<std::string> route_ids;
+  std::filesystem::path route_scope;
+  std::future<routes::Choice> route_job;
+  std::weak_ptr<RemoteSession> alternate_session;
+  routes::Choice verified_tunnel;
   slint::Timer video_timer;
 #if defined(__APPLE__)
   bool keychain_preparation_started = false;
@@ -2335,6 +2343,54 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     if (!url.empty()) SDL_SetClipboardText(url.c_str());
   });
   main->on_mesh_login([this] { ui_->mesh_client.sign_in(); });
+  main->on_route_edit([this, main](slint::SharedString value) {
+    const bool by_id = !main->get_lan_mode();
+    ui_->route_original = by_id ? CompactPeerId(std::string(value)) : Trim(std::string(value));
+    ui_->route_scope = settings_.HistoryDirectory();
+    const auto path = ui_->route_scope / "wudesk-routes.json";
+    routes::Profile profile;
+    main->set_route_error("");
+    try {
+      profile = routes::Find(std::filesystem::exists(path) ? private_file::Read(path) : "",
+                             ui_->route_original, {});
+    } catch (const std::exception&) {
+      ui_->route_original.clear();
+      main->set_route_error("请核对设备地址或已保存的关联。");
+    }
+    main->set_route_lan(UiText(profile.local));
+    main->set_route_tail(UiText(profile.tail));
+    main->set_route_id(UiText(profile.id));
+    main->set_route_editor(true);
+  });
+  main->on_route_save([this, main](bool remove) {
+    try {
+      if (ui_->route_scope != settings_.HistoryDirectory()) throw std::runtime_error("scope");
+      const auto path = ui_->route_scope / "wudesk-routes.json";
+      const auto book = std::filesystem::exists(path) ? private_file::Read(path) : "";
+      routes::Profile p{Trim(std::string(main->get_route_lan())), Trim(std::string(main->get_route_tail())),
+                        CompactPeerId(std::string(main->get_route_id()))};
+      const auto next = routes::Edit(book,ui_->route_original,p,remove);
+      if (next.size() > 65536) throw std::runtime_error("size");
+      private_file::Write(path,next);
+      ui_->route_ids = routes::LinkedIds(next);
+      main->set_route_editor(false);
+      main->set_connection_input_error("");
+      if (!remove) {
+        main->invoke_select_connection_mode(true);
+        main->set_remote_id_input(UiText(routes::Canonical(p.tail)));
+      }
+    } catch (const std::invalid_argument& e) {
+      main->set_route_error(std::string(e.what()) == "Already linked" ?
+          "该地址已经关联其他设备。" : "请填写 Tailscale IP，以及局域网 IP 或 9 位 ID。");
+    } catch (const std::exception&) {
+      main->set_route_error("无法保存，请检查地址和端口。");
+    }
+  });
+  main->on_route_cancel([main] { main->set_route_editor(false); main->set_route_busy(false); });
+  main->on_route_request([this](slint::SharedString value) { RouteConnection(std::string(value), false); });
+  main->on_route_manual([this,main](slint::SharedString value) {
+    RouteConnection(std::string(value), !main->get_lan_mode(), false);
+  });
   main->on_open_gallery([this] { ShowGalleryWindow(); });
   main->on_connection_mode_changed([this, main](bool lan_mode) {
     if (!IdConnectionsAllowed()) return;
@@ -2621,6 +2677,16 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
         }
         break;
       }
+      if (!gallery_window && !ui_->route_pin.empty()) {
+        if (!lan_expected_key_.empty() && lan_expected_key_ != ui_->route_pin)
+          return UiText("HostKeyChanged");
+        if (lan_expected_key_.empty()) {
+          // A pre-upgrade IP credential has no host identity. Confirm it once.
+          main->set_lan_access_password("");
+          lan_saved_password_ = false;
+        }
+        lan_expected_key_ = ui_->route_pin;
+      }
       lan_error_.clear();
       main->set_lan_message("");
       return slint::SharedString{};
@@ -2896,6 +2962,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     SyncMainWindow();
   });
   main->on_connection_cancel([this] {
+    ui_->alternate_session.reset();
     const auto props = FindRemoteSession(ui_->connection_dialog_remote_id);
     if (!props) {
       show_connection_status_window_ = false;
@@ -3558,6 +3625,7 @@ void GuiApplication::Tick() {
     if (ShutdownDrained()) slint::quit_event_loop();
     return;
   }
+  PollRoute();
   mesh::refresh(ui_->mesh_client, *ui_->main.operator->());
   if (ui_->proxy_check.valid() && ui_->proxy_check.wait_for(0ms) == std::future_status::ready) {
     const int code = ui_->proxy_check.get();
@@ -4859,6 +4927,27 @@ void GuiApplication::SyncConnectionDialog() {
   other->set_connection_dialog_open(false);
   const MiniRtcConnectionStatus status = props->connection_status_.load();
   const auto auth = props->connection_auth_.Get();
+  // An ID presence snapshot can be stale. Go back to the verified tunnel
+  // once, only for an undeliverable join, never for rejected credentials.
+  if (!gallery_dialog && ui_->alternate_session.lock() == props) {
+    if (auth.password_required || auth.incorrect_password || auth.retry_after > 0 ||
+        status == MiniRtcConnectionIncorrectPassword || props->connection_established_) {
+      ui_->alternate_session.reset();
+    } else if ((status == MiniRtcConnectionNoSuchTransmissionId || auth.unresponsive) &&
+               ui_->route_scope == settings_.HistoryDirectory() && LanAvailable() &&
+               dialog->window().is_visible() && !lan_connecting_) {
+      ui_->alternate_session.reset();
+      DisconnectSession(props->remote_id_);
+      show_connection_status_window_ = false;
+      dialog->set_connection_pending(false);
+      dialog->set_connection_dialog_open(false);
+      ui_->connection_password_initialized = false;
+      ui_->route_pin = ui_->verified_tunnel.pin;
+      RouteConnection(ui_->verified_tunnel.target,false,false);
+      ui_->route_pin.clear();
+      return;
+    }
+  }
   const bool password_required = auth.password_required ||
       (status == MiniRtcConnectionStatus::MiniRtcConnectionIncorrectPassword && auth.validating);
   const bool pending = !password_required &&
@@ -6085,10 +6174,24 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
   const auto mode = props->traversal_mode_.load();
   const bool direct = mode == MiniRtcTraversalP2P &&
                       status == MiniRtcConnectionConnected;
-  stream->set_stats_connection_mode(UiText(mode == MiniRtcTraversalP2P
+  std::string path = mode == MiniRtcTraversalP2P
       ? localization::connection_mode_direct[localization_language_index_]
-      : mode == MiniRtcTraversalRelay
-          ? localization::connection_mode_relay[localization_language_index_] : "—"));
+      : mode == MiniRtcTraversalRelay ? localization::connection_mode_relay[localization_language_index_] : "—";
+  if (props->lan_session_) {
+    const auto& target = props->lan_session_->target;
+    const auto kind = routes::Classify(target.address);
+    if (kind == routes::Kind::Tail) {
+      path = "Tailscale";
+      if (props->net_traffic_stats_button_pressed_) {
+        auto& client = ui_->mesh_client;
+        client.watch_path_until = std::chrono::steady_clock::now() + 1s;
+        for (const auto& peer : client.displayed)
+          if (peer.ip == target.address && !peer.path.empty()) path += " · " + peer.path;
+      }
+    }
+    if (kind == routes::Kind::Local) path = "局域网 IP";
+  } else path = "ID · " + path;
+  stream->set_stats_connection_mode(UiText(path));
   stream->set_stats_local_endpoint(UiText(direct ? net.local_endpoint : ""));
   std::string remote_endpoint = direct ? net.remote_endpoint : "";
   const auto& session = props->lan_session_;
@@ -7424,6 +7527,13 @@ bool GuiApplication::PersistSettingsFromUi(bool gallery_window) {
 void GuiApplication::LoadHistoryWorkspace() {
   ui_->gallery = {};
   ui_->gallery_path = settings_.HistoryDirectory() / "deskhub.json";
+  ui_->route_ids.clear();
+  try {
+    const auto path = settings_.HistoryDirectory() / "wudesk-routes.json";
+    if (std::filesystem::exists(path)) ui_->route_ids = routes::LinkedIds(private_file::Read(path));
+  } catch (const std::exception&) {
+    LOG_WARN("Could not load device routes; original file retained");
+  }
   if (!ui_->gallery.Load(ui_->gallery_path))
     LOG_WARN("Could not load DeskHub workspace; original file retained");
   gallery::Workspace shared;
@@ -7533,7 +7643,95 @@ void GuiApplication::ApplySettingsFromConfig(bool reconnect) {
   }
 }
 
-void GuiApplication::ConnectFromUi(const std::string& input) {
+void GuiApplication::RouteConnection(const std::string& input, bool by_id, bool automatic) {
+  auto& main = ui_->main;
+  if (main->get_route_busy() || main->get_connection_pending() || main->get_lan_open() || lan_connecting_) return;
+  if (automatic && main->get_mesh_available() && LanAvailable()) {
+    try {
+      const auto path = settings_.HistoryDirectory() / "wudesk-routes.json";
+      routes::Pins pins;
+      for (const auto& [_, item] : recent_connections_) {
+        if (!item.lan.address.empty() && lan::ValidFingerprint(item.lan.fingerprint))
+          pins.emplace(lan::FormatEndpoint(item.lan.address,item.lan.port),item.lan.fingerprint);
+      }
+      auto profile = routes::Find(std::filesystem::exists(path) ? private_file::Read(path) : "",input,pins);
+      if (profile.multiple()) {
+        if (ui_->route_job.valid()) {
+          main->set_connection_input_error("上一次检测即将结束，请稍后重试。");
+          return;
+        }
+        const bool id_available = IdConnectionsAllowed() && signal_connected_.load() &&
+            !profile.id.empty() && device_presence_cache_.GetOnline(profile.id).value_or(true);
+        ui_->route_scope = settings_.HistoryDirectory();
+        ui_->route_job = std::async(std::launch::async, [profile, pins, id_available] {
+          auto choice = routes::Select(profile, pins, id_available, id_available);
+          if (choice.alternate_id.empty()) return choice;
+          // Use a separate, bounded status read after probing, never a stale
+          // home DERP region or a sample taken before the tunnel warmed up.
+          bool relayed = false;
+          mesh::Command query;
+          if (!query.start(false)) {
+            choice.alternate_id.clear();
+            return choice;
+          }
+          const auto deadline = std::chrono::steady_clock::now() + 1200ms;
+          while (std::chrono::steady_clock::now() < deadline) {
+            if (auto result = query.poll()) {
+              if (result->code != 0) break;
+              try {
+                const auto ip = lan::ParseEndpoint(profile.tail).first;
+                const auto snapshot = mesh::parse(result->output);
+                for (const auto& peer : snapshot.peers)
+                  if (peer.ip == ip) relayed = peer.relayed;
+              } catch (const std::exception&) {}
+              break;
+            }
+            std::this_thread::sleep_for(20ms);
+          }
+          if (!relayed) choice.alternate_id.clear();
+          return choice;
+        });
+        main->set_connection_input_error("");
+        main->set_route_busy(true);
+        return;
+      }
+    } catch (const std::exception&) {
+      // Preserve the manual parser for unknown addresses and older profiles.
+    }
+  }
+  if (by_id) ConnectFromUi(input,false);
+  else main->invoke_request_lan_connection(UiText(input), "", false);
+}
+
+void GuiApplication::PollRoute() {
+  if (!ui_->route_job.valid() || ui_->route_job.wait_for(0ms) != std::future_status::ready) return;
+  auto& main = ui_->main;
+  const bool deliver = main->get_route_busy() && ui_->route_scope == settings_.HistoryDirectory();
+  main->set_route_busy(false);
+  routes::Choice choice;
+  try { choice = ui_->route_job.get(); } catch (const std::exception&) {}
+  if (!deliver || !main->window().is_visible() || main->get_lan_open() || main->get_connection_pending()) return;
+  ui_->alternate_session.reset();
+  const bool try_id = !choice.alternate_id.empty() && IdConnectionsAllowed() &&
+      signal_connected_.load() && device_presence_cache_.IsOnline(choice.alternate_id);
+  if (try_id) ui_->verified_tunnel = choice;
+  choice.ConfirmRelay(try_id);
+  if (choice.target.empty()) {
+    main->set_connection_input_error("无可用路径，请检查设备或在自动选路中手动连接。");
+    return;
+  }
+  const bool id = gallery::Workspace::ValidId(choice.target);
+  if (id && (!IdConnectionsAllowed() || !signal_connected_.load())) {
+    main->set_connection_input_error("ID 服务已断开，请重试。");
+    return;
+  }
+  ui_->route_pin = choice.pin;
+  RouteConnection(choice.target,id,false);
+  if (try_id) ui_->alternate_session = FindRemoteSession(choice.target);
+  ui_->route_pin.clear();
+}
+
+void GuiApplication::ConnectFromUi(const std::string& input, bool automatic) {
   ui_->gallery_auth_id.clear();
   if (input.rfind("lan-", 0) == 0) {
     if (!LanAvailable()) return;
@@ -7544,8 +7742,7 @@ void GuiApplication::ConnectFromUi(const std::string& input) {
     }
     for (const auto& [_, recent] : recent_connections_)
       if (recent.remote_id == input && !recent.lan.address.empty()) {
-        ui_->main->invoke_request_lan_connection(
-            UiText(lan::FormatEndpoint(recent.lan.address, recent.lan.port)), "", false);
+        RouteConnection(lan::FormatEndpoint(recent.lan.address, recent.lan.port), false, automatic);
         return;
       }
     return;
@@ -7567,6 +7764,10 @@ void GuiApplication::ConnectFromUi(const std::string& input) {
     return;
   }
 
+  if (automatic) {
+    RouteConnection(remote_id,true);
+    return;
+  }
   const auto password = thumbnail_->LoadConnectionPassword(remote_id, Thumbnail::ConnectionOrigin::Foreground);
   ConnectTo(remote_id, password.c_str(), !password.empty());
 }
@@ -9336,6 +9537,9 @@ void GuiApplication::SyncGallery() {
   // replacing the recent-device subscription or starting an interactive probe.
   auto presence_ids = ui_->gallery.Ids();
   std::erase_if(presence_ids, [](const auto& id) { return !gallery::Workspace::ValidId(id); });
+  for (const auto& id : ui_->route_ids)
+    if (std::find(presence_ids.begin(), presence_ids.end(), id) == presence_ids.end())
+      presence_ids.push_back(id);
   if (gallery_presence_ids_ != presence_ids) {
     gallery_presence_ids_ = presence_ids;
     need_to_send_recent_connections_ = true;

@@ -60,7 +60,7 @@ final class RecentConnections {
         JSONObject item=find(list(server),id);
         // Never use an orphaned secret after an opt-out, eviction or interrupted update.
         if(item==null || !item.optBoolean("remember"))return "";
-        if(!id.contains(":") || !NativeSession.isDomainEndpoint(id)) return secrets.get(credential(server,id));
+        if(!id.contains(":") || (!NativeSession.isDomainEndpoint(id) && !item.has("spki") && !item.has("credentialRef"))) return secrets.get(credential(server,id));
         if(item.optString("credentialRef").isEmpty())return "";
         String key=fingerprint(server,id);
         String value=secrets.get(boundCredential(server,id,item.getString("credentialRef")));
@@ -139,13 +139,14 @@ final class RecentConnections {
         if(remember&&password.isEmpty())throw new IllegalArgumentException("Cannot remember an empty password");
         boolean domain=id.contains(":") && NativeSession.isDomainEndpoint(id);
         if(domain && remember && !pin.matches("[0-9a-f]{64}"))throw new IllegalStateException("Missing peer key");
-        if(!domain){if(remember)secrets.put(credential(server,id),password);else secrets.remove(credential(server,id));}
+        boolean bind=domain||(id.contains(":") && pin.matches("[0-9a-f]{64}"));
+        if(!bind){if(remember)secrets.put(credential(server,id),password);else secrets.remove(credential(server,id));}
         JSONArray old = list(server);
         JSONObject item = find(old, id);
         if (item == null) item = new JSONObject().put("id", id).put("name", id);
         String oldRef=item.optString("credentialRef");
         String newRef = "";
-        if (domain && remember) {
+        if (bind && remember) {
             newRef = java.util.UUID.randomUUID().toString();
             secrets.put(boundCredential(server, id, newRef), pin + ":" + password);
             item.put("credentialRef", newRef).put("spki", pin);
@@ -153,6 +154,7 @@ final class RecentConnections {
             item.remove("credentialRef");
             item.remove("spki");
         }
+        if (!domain && id.contains(":") && pin.matches("[0-9a-f]{64}")) item.put("spki",pin);
         if (!name.isEmpty() && !name.equals(id)) item.put("name", name);
         item.put("platform", platform).put("remember", remember);
         JSONArray result = new JSONArray().put(item);
@@ -164,6 +166,7 @@ final class RecentConnections {
             if (!newRef.isEmpty()) secrets.remove(boundCredential(server, id, newRef));
             throw new IllegalStateException("Cannot save recent connection");
         }
+        if (bind) secrets.remove(credential(server,id));
         if (!oldRef.isEmpty()) secrets.remove(boundCredential(server, id, oldRef));
         for (int i = 0; i < old.length(); i++) {
             JSONObject dropped = old.optJSONObject(i);

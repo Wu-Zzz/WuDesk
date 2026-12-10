@@ -36,6 +36,10 @@ final class RecentConnectionPresence {
         refresh(now);changed.run();
     }
     boolean isConnected(){return connected;}
+    boolean knownOffline(String id,long now){
+        Long time=updatedAt.get(id);
+        return connected&&!awaitingSnapshot&&Boolean.FALSE.equals(online.get(id))&&time!=null&&now-time<MAX_AGE;
+    }
     boolean isOnline(String id,long now){
         Long time=updatedAt.get(id);
         return connected&&!awaitingSnapshot&&Boolean.TRUE.equals(online.get(id))&&time!=null&&now-time<MAX_AGE;

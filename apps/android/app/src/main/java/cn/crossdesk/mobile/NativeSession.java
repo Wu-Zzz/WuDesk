@@ -43,6 +43,7 @@ final class NativeSession implements AutoCloseable {
         default void announcement(JSONObject message) { }
         default void announcementFailed(String requestId) { }
         default void hostKeyChanged(String expected, String observed) { ended(L10n.tr("直连证书无效")); }
+        default void idUnavailable(String reason) { ended(reason); }
         default void passwordRejected() { ended(L10n.tr("远端密码错误")); }
     }
     // Serializes all peer creation/API calls/destruction, including across activities.
@@ -332,7 +333,10 @@ final class NativeSession implements AutoCloseable {
                     else {
                         String[] reasons = {"", "", "", L10n.tr("连接已断开"), L10n.tr("连接失败"), L10n.tr("远端已关闭连接"),
                                 L10n.tr("远端密码错误"), L10n.tr("找不到该设备 ID"), L10n.tr("远端当前不可用"), L10n.tr("无法通过代理取得中继地址")};
-                        if (remoteUnresponsive && status == 8) fail(L10n.tr("对端未响应，请确认设备在线后重试。"));
+                        if (!direct && !connected && (status == 7 || (remoteUnresponsive && status == 8))) {
+                            String reason = status == 7 ? reasons[7] : L10n.tr("对端未响应，请确认设备在线后重试。");
+                            ui(() -> { listener.idUnavailable(reason); close(); });
+                        } else if (remoteUnresponsive && status == 8) fail(L10n.tr("对端未响应，请确认设备在线后重试。"));
                         else if (direct && status == 4) {
                             String[] lines = (detail.isEmpty() ? "IP 直连失败，请检查电脑的直连地址和网络。" : detail).split("\n");
                             for (int i = 0; i < lines.length; i++) lines[i] = L10n.tr(lines[i]);
@@ -600,6 +604,9 @@ final class NativeSession implements AutoCloseable {
     private static native String nGenerateTrustKey();
     private static native String nTrustInfo(String seed, String deviceId);
     static native String normalizeProxy(String input, boolean full);
+    static native String routeProfile(String book,String target,String pins);
+    static native String editRoutes(String book,String target,String local,String tail,String id,boolean remove);
+    static native String selectRoute(String book,String target,String pins,boolean idAvailable);
     static native String directEndpoint(String input);
     static native boolean isDomainEndpoint(String input);
     private static native boolean nConnect(long handle, String identity, String remote, String password, String expectedKey, boolean saved);

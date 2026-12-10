@@ -458,8 +458,23 @@ final class SessionControls extends FrameLayout {
             LinearLayout.LayoutParams p=i==2?ui.size(46,16):new LinearLayout.LayoutParams(0,ui.dp(16),1);p.leftMargin=ui.dp(4);row.addView(cell,p);cells[i]=cell;}
         return row;
     }
+    String routeLabel="",routePeer="";
+    private String overlayPath="";
+    private long lastPathQuery;
+    private void refreshPath(){
+        long now=android.os.SystemClock.elapsedRealtime();
+        if(!"Tailscale".equals(routeLabel)||now-lastPathQuery<4000||
+                !(getContext().getApplicationContext() instanceof MeshStatus provider))return;
+        lastPathQuery=now;
+        String peer=routePeer;
+        new Thread(()->{
+            String path=MeshStatus.lookup(provider,peer);
+            post(()->{if(isAttachedToWindow()&&routePeer.equals(peer))overlayPath=path;});
+        },"WuDesk peer status").start();
+    }
     private void renderNetwork(){
         if(trafficCells==null)return;
+        refreshPath();
         String[] names={L10n.tr("视频"),L10n.tr("音频"),L10n.tr("数据"),L10n.tr("合计")};
         for(int i=0;i<4;i++){
             RemoteNetworkStatistics.Traffic traffic=network.report==null?null:network.report.traffic[i];
@@ -472,7 +487,8 @@ final class SessionControls extends FrameLayout {
         View modeRow=(View)networkDetails[CONNECTION_MODE].getParent();
         modeRow.setClickable(direct);
         modeRow.setFocusable(direct);
-        String mode=network.mode();
+        String mode=routeLabel.isEmpty()?network.mode():
+                routeLabel.equals("ID")?"ID · "+network.mode():routeLabel+overlayPath;
         if(direct) mode+=endpointsExpanded?"  ▾":"  ▸";
         String[] values={network.fps+" FPS",network.resolution(),RemoteNetworkStatistics.latency(network.latency),
                 RemoteNetworkStatistics.latency(network.rtt),mode,direct?network.report.localEndpoint:"",

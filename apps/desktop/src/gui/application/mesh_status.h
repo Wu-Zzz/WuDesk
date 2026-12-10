@@ -16,9 +16,11 @@ struct Peer {
     bool online = false;
     bool recent = false;
     bool known = true;
+    std::string path;
+    bool relayed = false;
     bool operator==(const Peer& other) const {
         return name == other.name && ip == other.ip && online == other.online &&
-               recent == other.recent && known == other.known;
+               recent == other.recent && known == other.known && path == other.path && relayed == other.relayed;
     }
 };
 struct Status {
@@ -154,7 +156,19 @@ inline Status parse(const std::string& bytes, std::time_t now = std::time(nullpt
             const bool online = known && p["Online"] == true;
             const bool recent = !online && p.contains("LastHandshake") && p["LastHandshake"].is_string() &&
                 recent_handshake(p["LastHandshake"].get_ref<const std::string&>(), now);
-            out.peers.push_back({name.empty() ? ip : name, ip, online, recent, known});
+            std::string path;
+            // Relay alone is the home region, even for idle or direct peers.
+            bool relayed = false;
+            if (p.contains("Active") && p["Active"] == true) {
+                auto present = [&](const char* key) {
+                    return p.contains(key) && p[key].is_string() && p[key] != "";
+                };
+                if (present("CurAddr")) path = "直连";
+                else if (present("PeerRelay")) path = "节点中继";
+                else if (present("Relay")) path = "中继 " + p["Relay"].get<std::string>();
+                relayed = !present("CurAddr") && (present("PeerRelay") || present("Relay"));
+            }
+            out.peers.push_back({name.empty() ? ip : name, ip, online, recent, known, path, relayed});
             break;
         }
     }
