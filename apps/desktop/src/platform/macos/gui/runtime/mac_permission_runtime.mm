@@ -53,6 +53,15 @@ void OpenPrivacyPreferences(const char *pane) {
 }
 } // namespace
 
+bool GuiRuntime::MacPermissionReminderDismissed() const {
+  return [NSUserDefaults.standardUserDefaults boolForKey:@"WuDeskDismissedPermissionReminder"];
+}
+
+void GuiRuntime::DismissMacPermissionReminder() {
+  mac_permission_dialog_dismissed_ = true;
+  [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"WuDeskDismissedPermissionReminder"];
+}
+
 void GuiRuntime::StartMacPermissionMigration(bool retry) {
   if (mac_permission_migration_task_.valid()) return;
   mac_permission_migration_failed_ = false;
