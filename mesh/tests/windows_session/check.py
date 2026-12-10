@@ -21,6 +21,21 @@ try:
     if up.returncode:
         print('Test login failed',up.returncode, 'timeout' in up.stderr.decode(errors='replace'))
         raise SystemExit(1)
+    def snapshot():
+        p=run('status','--json')
+        return json.loads(p.stdout) if p.returncode==0 and p.stdout else {}
+    def running_as(node, limit=100):
+        deadline=time.monotonic()+limit
+        while time.monotonic()<deadline:
+            d=snapshot()
+            if (d.get('BackendState')=='Running' and (d.get('Self') or {}).get('ID')==node[0]
+                    and set(d.get('TailscaleIPs') or [])==node[1]):
+                return
+            time.sleep(2)
+        raise AssertionError("original node and addresses did not recover: " + str(snapshot().get('BackendState')))
+    def restart():
+        subprocess.run(['powershell.exe','-NoProfile','-Command',
+                        'Restart-Service Tailscale -ErrorAction Stop'],check=True, timeout=60)
     baseline=sample(7)
     print('After login exits, polling only:',baseline,flush=True)
     assert all(state in ('Starting','NoState') for state in baseline[-5:])
@@ -105,6 +120,20 @@ try:
             assert any(ip in text for text,_ in read_window()), 'Selected IP not displayed'
             assert sample(2)==['Running']*2
             print('Selected the real tunnel address from the IP menu, session remained running.')
+        d=snapshot()
+        node=(d['Self']['ID'],set(d['TailscaleIPs']))
+        assert node[0] and node[1]
+        gate=Path('control.offline')
+        gate.touch(exist_ok=False)
+        try:
+            restart()
+            states=sample(9)
+            print('Service restarted while coordination offline:',states,flush=True)
+            assert watch.poll() is None and 'Running' not in states[-4:]
+        finally:
+            gate.unlink(missing_ok=True)
+        running_as(node,120)
+        print('Control restored: same Running node/IP, no re-login, no second service restart.',flush=True)
         # Tailscale omits ForceDaemon when false.
         assert not json.loads(run('debug','prefs').stdout).get('ForceDaemon',False)
     finally:
@@ -113,6 +142,20 @@ try:
     closed=sample(3)
     print('After subscription closes:',closed)
     assert closed[-1] in ('Starting','NoState')
+    # Compare the official opt-in only on the disposable Windows runner.
+    watch=subprocess.Popen([cli.with_name('session-test.exe')],stdout=subprocess.PIPE)
+    try:
+        assert watch.stdout.readline().strip()==b'ready'
+        running_as(node)
+        assert run('set','--unattended=true').returncode==0
+    finally:
+        watch.terminate(); watch.wait(timeout=5)
+    assert sample(8)==['Running']*8
+    restart()
+    running_as(node)
+    assert sample(6)==['Running']*6
+    print('Unattended comparison: same node without UI or watcher after service restart.',flush=True)
+    assert run('set','--unattended=false').returncode==0
 finally:
     server.terminate()
     server.wait(timeout=5)
