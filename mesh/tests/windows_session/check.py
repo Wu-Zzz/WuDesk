@@ -26,18 +26,29 @@ try:
     assert all(state in ('Starting','NoState') for state in baseline[-5:])
     gui = os.getenv('WUDESK_SESSION_UI') == '1'
     if gui:
-        import ctypes
+        import ctypes, win32process
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
         from windows_login_ui import RapidOCR, find_button, click, key, win32gui, win32con
         ctypes.windll.user32.SetProcessDPIAware()
         ocr=RapidOCR()
         watch=subprocess.Popen([cli.with_name('WuDesk.exe')])
-        for _ in range(45):
-            window=win32gui.FindWindow(None,'WuDesk')
-            if window and win32gui.IsWindowVisible(window):break
-            time.sleep(1)
-        else:
-            raise RuntimeError('No WuDesk window')
+        def current_window():
+            # The splash and main window can have the same title. The splash
+            # is destroyed during startup. Only inspect the original process.
+            for _ in range(45):
+                if watch.poll() is not None:
+                    raise RuntimeError(f'WuDesk exited during startup: {watch.returncode}')
+                found = []
+                def match(hwnd, _):
+                    if (win32gui.IsWindowVisible(hwnd) and win32gui.GetWindowText(hwnd) == 'WuDesk'
+                            and win32process.GetWindowThreadProcessId(hwnd)[1] == watch.pid):
+                        found.append(hwnd)
+                win32gui.EnumWindows(match, None)
+                if found:
+                    return found[0]
+                time.sleep(1)
+            raise RuntimeError('No visible WuDesk window')
+        window = current_window()
         win32gui.ShowWindow(window,win32con.SW_RESTORE)
         win32gui.SetForegroundWindow(window)
         time.sleep(3)
@@ -47,6 +58,9 @@ try:
         startup = sample(4)
         assert startup[-2:] == ['Running']*2, 'Profile did not recover until opening the device panel'
         print('Bundled network profile active before opening the device panel.', flush=True)
+        window = current_window()
+        win32gui.ShowWindow(window,win32con.SW_RESTORE)
+        win32gui.SetForegroundWindow(window)
         point=find_button(ocr,window,False)
         assert point, 'Device button missing'
         click(point)
@@ -59,13 +73,13 @@ try:
         assert watch.poll() is None and states[-5:]==['Running']*5
         if gui:
             from windows_login_ui import ImageGrab, np
-            image=ImageGrab.grab(win32gui.GetWindowRect(window)).convert("RGB")
+            image=ImageGrab.grab(win32gui.GetWindowRect(current_window())).convert("RGB")
             rows,_=ocr(np.array(image)[:,:,::-1].copy())
             labels="".join(row[1] for row in rows or []).replace(" ","")
             assert '已连接' in labels and '台设备' in labels and '在线' in labels, 'Missing connected device summary'
             print('Packaged WuDesk showed connected on a one-device network.')
             def read_window():
-                bounds=win32gui.GetWindowRect(window)
+                bounds=win32gui.GetWindowRect(current_window())
                 image=ImageGrab.grab(bounds).convert('RGB')
                 items,_=ocr(np.array(image)[:,:,::-1].copy())
                 return [(label.replace(' ','').lower(),(bounds[0]+round(sum(x for x,_ in box)/4),
