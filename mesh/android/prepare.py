@@ -69,6 +69,10 @@ def integrate(ts, crossdesk, apk):
                     src / "java/cn/crossdesk/mobile/WuDeskLauncher.java")
     tree.write(manifest, encoding="utf-8", xml_declaration=True)
 
+    # Hosted builds can hit Maven Central rate limits on shared runner IPs.
+    for build_file in [root / "settings.gradle.kts", root / "build.gradle.kts", lib / "build.gradle.kts"]:
+        replace(build_file, "mavenCentral()", 'maven("https://maven-central.storage-download.googleapis.com/maven2/"); mavenCentral()')
+
     lib_versions = root / "gradle/libs.versions.toml"
     replace(lib_versions, "[plugins]", '[plugins]\nandroid-library = { id = "com.android.library", version.ref = "agp" }')
     with (root / "settings.gradle.kts").open("a") as settings:
