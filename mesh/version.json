@@ -1,11 +1,11 @@
 {
-  "version": "1.7.9-2",
-  "androidVersionCode": 1070903,
-  "releaseName": "WuDesk 1.7.9-2",
+  "version": "1.7.9-4",
+  "androidVersionCode": 1070904,
+  "releaseName": "WuDesk 1.7.9-4",
   "downloads": {
     "android-arm64": {
-      "version": "1.7.9-3"
+      "version": "1.7.9-4"
     }
   },
-  "releaseNotes": "修复 Windows 内置 Tailscale 登录后设备列表消失、反复提示启动超时的问题。\n\n桌面端优先显示局域网和 Tailscale 地址，隐藏链路本地地址，虚拟网卡可在「其他网络接口」中展开。\n\n安装会中断当前远控连接和文件传输，请先保存工作。"
+  "releaseNotes": "Tailscale 设备列表会结合最近的加密握手显示连通情况。桌面端即使设备标记为离线，也可尝试连接。\n\n安卓版支持在应用内下载和校验后续更新，由 Android 确认安装。改进保存密码开关和取消保存后的凭证清理。\n\n安装更新会中断当前远程连接和文件传输，请先保存工作。"
 }
