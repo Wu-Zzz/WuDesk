@@ -176,6 +176,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     // decor-fitting call below is restricted to Android 11–14.
     @SuppressWarnings("deprecation")
     private void installRoot(String nextPage,boolean dark){
+        if(routeRequest!=null)setRouteRequest(null);
         PageHost.Motion motion=PageHost.Motion.NONE;
         if(canvas!=null&&foreground&&!page.equals(nextPage)){
             if(nextPage.equals("session"))motion=PageHost.Motion.SESSION_IN;
@@ -305,6 +306,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         title.addView(text(L10n.tr("远程桌面"),20,true),new LinearLayout.LayoutParams(0,-2,1));
         if ("io.github.wuzzz.crossdeskmesh".equals(getPackageName())) {
             TextView mesh=ui.action("Tailscale",BLUE,()->{
+                if(routeRequest!=null)setRouteRequest(null);
                 hideKeyboard();
                 startActivity(new Intent().setClassName(this,"com.tailscale.ipn.MainActivity"));
             });
@@ -322,12 +324,17 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         remote.setOnFocusChangeListener((view,focused)->{GradientDrawable shape=ui.background(BACKGROUND,12);shape.setStroke(dp(focused?2:1),focused?BLUE:LINE);remote.setBackground(shape);});
         remote.setText(formatId(preferences.getString("lastRemote","")));
         entry.addView(remote,new LinearLayout.LayoutParams(0,-1,1));
-        TextView connect=ui.primary(L10n.tr("连接"),()->promptConnection(id()));connect.setContentDescription(L10n.tr("连接"));LinearLayout.LayoutParams buttonParams=ui.size(96,54);buttonParams.leftMargin=dp(10);entry.addView(connect,buttonParams);
+        TextView connect=ui.primary(L10n.tr("连接"),()->{
+            if(routeRequest!=null)setRouteRequest(null);
+            else promptConnection(id());
+        });
+        connectButton=connect;
+        connect.setContentDescription(L10n.tr("连接"));LinearLayout.LayoutParams buttonParams=ui.size(96,54);buttonParams.leftMargin=dp(10);entry.addView(connect,buttonParams);
         Runnable update=()->{connect.setEnabled(!id().isEmpty());connect.setAlpha(id().isEmpty()?.45f:1);};update.run();
         remote.addTextChangedListener(new TextWatcher(){boolean editing;public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){update.run();}public void afterTextChanged(Editable value){if(editing)return;String formatted=formatId(value.toString());if(!formatted.equals(value.toString())){editing=true;int cursor=remote.getSelectionStart(),digits=value.subSequence(0,Math.max(0,cursor)).toString().replaceAll("[^0-9]","").length();remote.setText(formatted);remote.setSelection(Math.min(formatted.length(),digits+Math.max(0,digits-1)/3));editing=false;}}});
         LinearLayout recent=column();recent.setPadding(dp(16),dp(16),dp(16),dp(16));ui.card(recent,18);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,0,1);p.topMargin=dp(20);content.addView(recent,p);
         if ("io.github.wuzzz.crossdeskmesh".equals(getPackageName())) {
-            TextView routing=ui.action("自动选路",BLUE,this::editRoutes);
+            TextView routing=ui.action(L10n.isChinese()?"备用地址":"Alternate addresses",BLUE,this::editRoutes);
             connection.addView(routing,ui.size(-1,42));
         }
         JSONArray records=history.list(serverKey());watchRoutes(android.os.SystemClock.elapsedRealtime());LinearLayout heading=row();heading.addView(text(L10n.tr("最近连接"),20,true),new LinearLayout.LayoutParams(0,-2,1));
@@ -547,7 +554,21 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         });
         updateUngrouped.run();
     }
-    private AlertDialog routeProgress,routeEditor;
+    private AlertDialog routeEditor;
+    private TextView connectButton;
+    private Object routeRequest;
+
+    // Each probe owns a token. Cancellation or navigation invalidates the
+    // result, even if an earlier socket finishes during the next request.
+    private void setRouteRequest(Object request) {
+        routeRequest=request;
+        if(connectButton==null)return;
+        boolean busy=request!=null;
+        String label=L10n.tr(busy?"取消":"连接");
+        connectButton.setText(label);
+        connectButton.setContentDescription(label);
+        remote.setEnabled(!busy);
+    }
     private String retryTarget="", retryPin="", retryScope="";
     private String routeBookKey(){return "routes:"+serverKey();}
     private void watchRoutes(long now){
@@ -574,14 +595,14 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         return pins.toString();
     }
     private void editRoutes(){
-        if(session!=null||routeEditor!=null||routeProgress!=null)return;
+        if(session!=null||routeEditor!=null||routeRequest!=null)return;
         final String key=routeBookKey(),book=preferences.getString(key,""),original=id();
         JSONObject profile;
         try{profile=new JSONObject(NativeSession.routeProfile(book,original,"{}"));}
         catch(Exception e){toast("请核对设备地址");return;}
         LinearLayout body=column();
         body.setPadding(dp(20),dp(10),dp(20),dp(12));
-        body.addView(text("关联同一台电脑的地址。优先局域网，再试 Tailscale，无法连接或持续高延迟时尝试在线 ID。密码各自独立。",14,false));
+        body.addView(text("选填。点「连接」时自动选择，优先局域网，再试 Tailscale，必要时尝试备用 ID。各地址独立验证密码。",14,false));
         EditText[] fields=new EditText[3];
         String[] labels={"Tailscale IP","局域网 IP（可选）","备用设备 ID（可选）"};
         String[] keys={"tail","local","id"};
@@ -592,7 +613,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             body.addView(fields[i],ui.size(-1,48));
         }
         ScrollView scroll=new ScrollView(this);scroll.addView(body);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("自动选路").setView(scroll)
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(L10n.isChinese()?"备用地址":"Alternate addresses").setView(scroll)
             .setPositiveButton("保存",null).setNegativeButton("取消",null)
             .setNeutralButton("解除关联",null).create();
         body.addView(ui.action("仅连当前地址",BLUE,()->{dialog.dismiss();promptConnection(original,false);}),ui.size(-1,44));
@@ -624,9 +645,8 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             }
         }catch(Exception ignored){connectOrPrompt(target,"");return;}
         boolean available=signalState==1&&!fallback.isEmpty()&&!recentPresence.knownOffline(fallback,android.os.SystemClock.elapsedRealtime());
-        AlertDialog dialog=new AlertDialog.Builder(this).setMessage("正在检测连接路径…")
-                .setNegativeButton("取消",null).create();
-        routeProgress=dialog;dialog.setOnDismissListener(d->{if(routeProgress==dialog)routeProgress=null;});dialog.show();
+        Object request=new Object();
+        setRouteRequest(request);
         new Thread(()->{
             String result=NativeSession.selectRoute(book,target,historyPins,available);
             boolean relay=false;
@@ -637,13 +657,12 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             } catch (Exception unavailable) { /* Use the verified IP path. */ }
             final boolean useAlternate=relay;
             runOnUiThread(()->{
-                if(routeProgress!=dialog||!dialog.isShowing())return;
-                routeProgress=null;dialog.dismiss();
+                if(routeRequest!=request)return;
+                setRouteRequest(null);
                 if(!foreground||session!=null||isFinishing()||isDestroyed()||!scope.equals(routeBookKey()))return;
                 try{
                     JSONObject c=new JSONObject(result);
                     if(useAlternate && signalState==1 && recentPresence.isOnline(fallback,android.os.SystemClock.elapsedRealtime())){
-                        toast("Tailscale 中继延迟较高，尝试 ID 连接");
                         retryTarget=c.getString("target");
                         retryPin=c.getString("pin");
                         retryScope=scope;
@@ -651,9 +670,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
                         return;
                     }
                     String chosen=c.getString("target");
-                    if(chosen.isEmpty()){toast("无可用路径，请检查设备或在自动选路中手动连接。");return;}
-                    int ms=c.getInt("ms");
-                    toast(routeName(chosen)+(ms<0?"":" · "+ms+" ms"));
+                    if(chosen.isEmpty()){toast("未找到可用地址，请检查设备或在「备用地址」中手动连接。");return;}
                     connectOrPrompt(chosen,c.optString("pin"));
                 }catch(Exception error){toast("连接路径检测失败");}
             });
@@ -667,7 +684,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     }
     private void promptConnection(String id){promptConnection(id,true);}
     private void promptConnection(String id,boolean automatic){
-        if(routeProgress!=null)return;
+        if(routeRequest!=null)return;
         if (session != null || (passwordDialog != null && passwordDialog.isShowing()) ||
                 (privacyDialog != null && privacyDialog.isShowing())) return;
         hideKeyboard();
@@ -1423,7 +1440,6 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         }
         String target=retryTarget, pin=retryPin;
         end("");
-        toast("ID 未响应，改用已验证的 Tailscale 地址");
         connectOrPrompt(target,pin);
     }
     @Override public void ended(String reason){
@@ -1678,6 +1694,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private void releaseKeys() { physicalKeyboard.releaseAll(); }
     private void navigateBack(){if(backAction==null)return;navigatingBack=true;try{backAction.run();}finally{navigatingBack=false;}}
     private void back() {
+        if(routeRequest!=null){setRouteRequest(null);return;}
         if (session != null && ready) {
             if (controls != null) controls.dismissPanelOnBack();
             return;
@@ -1855,7 +1872,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         showConnectionMessage();
     }
     @Override protected void onStop(){
-        if(routeProgress!=null){routeProgress.dismiss();routeProgress=null;}
+        if(routeRequest!=null)setRouteRequest(null);
         if(routeEditor!=null){routeEditor.dismiss();routeEditor=null;}
         if(session!=null)session.stopMicrophone();dismissPrivacyUnlockDialog();if(controls!=null)controls.closeKeyboard();foreground=false;appUpdates.setEnabled(false);if(privacyDialog!=null)privacyDialog.dismiss();pageHost.finish();
         markSignalingBackgrounded();

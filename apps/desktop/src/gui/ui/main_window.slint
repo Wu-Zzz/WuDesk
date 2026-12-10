@@ -674,6 +674,7 @@ export component MainWindow inherits Window {
         root.connection-mode-changed(lan);
     }
     function submit-connection() {
+        if root.route-busy { root.route-cancel(); return; }
         if root.connection-pending || root.lan-connecting { return; }
         if root.lan-mode {
             root.route-request(root.remote-id-input);
@@ -1137,7 +1138,10 @@ export component MainWindow inherits Window {
         && !root.portable-service-dialog-open
         && !root.portable-service-suppressed-notice-open
         && root.offline-warning == "" && root.untrusted-target == "" && root.lan-access-warning == "";
-    out property <bool> can-show-release-welcome: !root.release-welcome-open
+    changed main-unobstructed => {
+        if root.route-busy && !root.main-unobstructed { root.route-cancel(); }
+    }
+    out property <bool> can-show-release-welcome: !root.route-busy && !root.route-editor && !root.release-welcome-open
         && root.main-unobstructed;
     // Follow the first available update. Dismissing the dialog replaces this
     // binding, so background checks do not reopen it during this launch.
@@ -1366,6 +1370,10 @@ export component MainWindow inherits Window {
         focus-sink := FocusScope {
             x: 0px; y: 0px; width: 0px; height: 0px;
             key-pressed(event) => {
+                if (root.route-busy || root.route-editor) && event.text == Key.Escape {
+                    root.route-cancel();
+                    return accept;
+                }
                 if root.feedback-open {
                     if event.text == Key.Escape { root.feedback-open = false; }
                     return accept;
@@ -1428,7 +1436,7 @@ export component MainWindow inherits Window {
             x: 20px; y: 6px;
             width: min(self.label-width, (controlled-button.visible ? controlled-button.x : menu-button.x)
                 - self.x - open-gallery-button.width - 16px);
-            enabled: !root.connection-pending && !root.lan-connecting;
+            enabled: !root.route-busy && !root.connection-pending && !root.lan-connecting;
             checked: root.lan-mode;
             left-label: GalleryStrings.texts[67];
             right-label: GalleryStrings.texts[66];
@@ -1762,12 +1770,12 @@ export component MainWindow inherits Window {
                 Text { x: 16px; y: 38px; width: parent.width - 32px; height: 18px; text: root.lan-mode ? GalleryStrings.texts[235] : GalleryStrings.texts[84]; font-size: 11px; color: WorkbenchStyle.muted-text; overflow: elide; }
                 if root.mesh-available: WorkbenchButton {
                     x: parent.width - self.width - 16px; y: 8px; width: 88px; height: 28px;
-                    text: "自动选路"; enabled: root.ip-direct-enabled && !root.connection-pending && !root.lan-connecting;
+                    text: "备用地址"; tooltip: "可选，关联同一台电脑的其他连接地址"; enabled: !root.route-busy && root.ip-direct-enabled && !root.connection-pending && !root.lan-connecting;
                     clicked => { root.route-edit(root.remote-id-input); }
                 }
                 if root.mesh-available: WorkbenchButton {
                     x: parent.width - self.width - 16px; y: 57px; width: 112px; height: 29px;
-                    text: "Tailscale 设备"; enabled: root.ip-direct-enabled && !root.connection-pending && !root.lan-connecting;
+                    text: "Tailscale 设备"; enabled: !root.route-busy && root.ip-direct-enabled && !root.connection-pending && !root.lan-connecting;
                     clicked => { root.mesh-panel-open = true; root.mesh-refresh(); }
                 }
                 Text { x: 16px; y: 68px; height: 18px; text: root.lan-mode ? GalleryStrings.texts[234] : UiStrings.remote-id; font-size: 12px; color: WorkbenchStyle.muted-text; }
@@ -1788,7 +1796,7 @@ export component MainWindow inherits Window {
                         text <=> root.remote-id-input; font-size: root.lan-mode ? 18px : 24px; font-weight: 600; letter-spacing: root.lan-mode ? 0px : 1px;
                         input-type: root.lan-mode ? InputType.text : InputType.number; color: WorkbenchStyle.text;
                         accessible-label: root.lan-mode ? GalleryStrings.texts[234] : UiStrings.remote-id;
-                        enabled: !root.connection-pending && !root.lan-connecting;
+                        enabled: !root.route-busy && !root.connection-pending && !root.lan-connecting;
                         vertical-alignment: center;
                         selection-foreground-color: white; selection-background-color: WorkbenchStyle.accent;
                         edited => {
@@ -1813,7 +1821,7 @@ export component MainWindow inherits Window {
                 WorkbenchButton {
                     x: 16px; y: 158px; width: parent.width - 32px; height: 36px;
                     primary: true;
-                    text: root.connection-pending || root.lan-connecting ? GalleryStrings.texts[56] : UiStrings.connect;
+                    text: root.route-busy ? UiStrings.cancel : root.connection-pending || root.lan-connecting ? GalleryStrings.texts[56] : UiStrings.connect;
                     enabled: !root.connection-pending && !root.lan-connecting;
                     clicked => { root.submit-connection(); }
                 }
@@ -4539,35 +4547,35 @@ export component MainWindow inherits Window {
         }
     }
 
-    if root.route-editor || root.route-busy: Rectangle {
+    if root.route-editor: Rectangle {
         background: #0006;
         TouchArea {}
         Rectangle {
             width: min(430px, parent.width - 36px);
-            height: root.route-busy ? 124px : 348px;
+            height: 348px;
             border-radius: 14px; background: white;
             TouchArea {}
             VerticalLayout {
                 padding: 20px; spacing: 8px;
-                Text { text: root.route-busy ? "正在检测连接路径…" : "自动选路"; font-size: 18px; font-weight: 600; color: #18243a; }
-                if root.route-editor: Text { text: "关联同一台电脑的地址，以后点「连接」自动选择。"; font-size: 13px; color: #53647b; }
-                if root.route-editor: HorizontalLayout {
+                Text { text: "备用地址"; font-size: 18px; font-weight: 600; color: #18243a; }
+                Text { text: "选填。点「连接」时，WuDesk 会自动选择可用地址。"; font-size: 13px; color: #53647b; }
+                HorizontalLayout {
                     Text { width: 108px; text: "Tailscale IP"; vertical-alignment: center; }
                     RoundedLineEdit { text <=> root.route-tail; placeholder-text: "100.x.x.x，可指定端口"; }
                 }
-                if root.route-editor: HorizontalLayout {
+                HorizontalLayout {
                     Text { width: 108px; text: "局域网 IP"; vertical-alignment: center; }
                     RoundedLineEdit { text <=> root.route-lan; placeholder-text: "可选，支持 IP:端口"; }
                 }
-                if root.route-editor: HorizontalLayout {
+                HorizontalLayout {
                     Text { width: 108px; text: "备用设备 ID"; vertical-alignment: center; }
                     RoundedLineEdit { text <=> root.route-id; placeholder-text: "可选，9 位数字"; }
                 }
-                if root.route-editor: Text {
+                Text {
                     text: root.route-error != "" ? root.route-error : "优先同网地址，再试 Tailscale。不可达或持续高延迟时尝试在线 ID。各地址独立验证密码。";
                     color: root.route-error != "" ? #bc3232 : #53647b; font-size: 12px; wrap: word-wrap; height: 42px;
                 }
-                if root.route-editor: HorizontalLayout {
+                HorizontalLayout {
                     spacing: 8px;
                     WorkbenchButton { text: "解除关联"; height: 32px; clicked => { root.route-save(true); } }
                     WorkbenchButton { text: "仅连当前地址"; height: 32px; enabled: root.remote-id-input != "";
@@ -4576,7 +4584,7 @@ export component MainWindow inherits Window {
                 HorizontalLayout {
                     spacing: 8px;
                     WorkbenchButton { text: "取消"; height: 34px; clicked => { root.route-cancel(); } }
-                    if root.route-editor: WorkbenchButton { text: "保存"; primary: true; height: 34px; clicked => { root.route-save(false); } }
+                    WorkbenchButton { text: "保存"; primary: true; height: 34px; clicked => { root.route-save(false); } }
                 }
             }
         }

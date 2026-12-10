@@ -3009,10 +3009,9 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
   });
   main->on_dismiss_permissions([this] {
 #ifdef __APPLE__
-    if (!mac_screen_recording_permission_granted_ || !mac_accessibility_permission_granted_)
-      DismissMacPermissionReminder();
-    else
-      mac_permission_dialog_dismissed_ = true;
+    // Remember completion as well as deferral across launches. The status
+    // bar still reports the OS permission checks independently.
+    DismissMacPermissionReminder();
     mac_permission_dialog_requested_ = false;
     show_request_permission_window_ = false;
 #endif
@@ -5075,6 +5074,9 @@ void GuiApplication::SyncPlatformDialogs() {
   RefreshMacPermissionStatus(false);
   const bool permissions_missing = !mac_screen_recording_permission_granted_ ||
                                    !mac_accessibility_permission_granted_;
+  if (!permissions_missing && !mac_permission_dialog_requested_ &&
+      !mac_permission_dialog_dismissed_)
+    DismissMacPermissionReminder();
   show_request_permission_window_ = !mac_permission_dialog_dismissed_ &&
       (mac_permission_dialog_requested_ || permissions_missing);
   ui_->main->set_microphone_installer_available(mac_microphone_installer_available_);
@@ -7713,14 +7715,14 @@ void GuiApplication::PollRoute() {
   main->set_route_busy(false);
   routes::Choice choice;
   try { choice = ui_->route_job.get(); } catch (const std::exception&) {}
-  if (!deliver || !main->window().is_visible() || main->get_lan_open() || main->get_connection_pending()) return;
+  if (!deliver || !main->window().is_visible() || main->window().is_minimized() || main->get_lan_open() || main->get_connection_pending()) return;
   ui_->alternate_session.reset();
   const bool try_id = !choice.alternate_id.empty() && IdConnectionsAllowed() &&
       signal_connected_.load() && device_presence_cache_.IsOnline(choice.alternate_id);
   if (try_id) ui_->verified_tunnel = choice;
   choice.ConfirmRelay(try_id);
   if (choice.target.empty()) {
-    main->set_connection_input_error("无可用路径，请检查设备或在自动选路中手动连接。");
+    main->set_connection_input_error("未找到可用地址，请检查设备或在「备用地址」中手动连接。");
     return;
   }
   const bool id = gallery::Workspace::ValidId(choice.target);
@@ -7735,6 +7737,7 @@ void GuiApplication::PollRoute() {
 }
 
 void GuiApplication::ConnectFromUi(const std::string& input, bool automatic) {
+  if (ui_->main->get_route_busy()) return;
   ui_->gallery_auth_id.clear();
   if (input.rfind("lan-", 0) == 0) {
     if (!LanAvailable()) return;
