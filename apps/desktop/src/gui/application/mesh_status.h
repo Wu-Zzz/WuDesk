@@ -25,6 +25,17 @@ struct Status {
     std::string state, auth_url;
     std::vector<Peer> peers;
     bool control_unreachable = false;
+    bool have_node_key = false;
+
+    bool initializing() const { return state == "NoState" || state == "Starting"; }
+
+    // A slow control connection does not invalidate a saved identity.
+    // Keep the enrollment escape hatch for a fresh, unconfigured backend.
+    bool can_connect(bool delayed) const {
+        return state == "NeedsLogin" || state == "Stopped" ||
+            (initializing() && (!auth_url.empty() ||
+              (!have_node_key && !control_unreachable && delayed)));
+    }
 };
 inline bool overlay_ipv4(std::string_view ip) {
     std::array<int, 4> bytes{};
@@ -115,6 +126,7 @@ inline bool recent_handshake(const std::string& value, std::time_t now) {
 inline Status parse(const std::string& bytes, std::time_t now = std::time(nullptr)) {
     auto data = command_json(bytes);
     Status out{data.at("BackendState").get<std::string>(), {}, {}};
+    out.have_node_key = data.value("HaveNodeKey", false);
     // Do not display raw health strings: they can contain URLs and account details.
     if (data.contains("Health") && data["Health"].is_array()) {
         for (const auto& warning : data["Health"]) {

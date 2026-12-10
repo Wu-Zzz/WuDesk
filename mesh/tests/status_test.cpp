@@ -26,6 +26,23 @@ int main() {
             {"Health", {"fetch control key: context deadline exceeded"}}}.dump());
         assert(stalled.control_unreachable && stalled.peers.empty());
     }
+    for (const auto state : {"NoState", "Starting"}) {
+        nlohmann::json data{{"BackendState",state},{"HaveNodeKey",true}};
+        assert(!parse(data.dump()).can_connect(true));
+        data["Health"] = {"Unable to connect to the Tailscale coordination server"};
+        assert(!parse(data.dump()).can_connect(true));
+        data["AuthURL"] = "https://login.tailscale.com/a/example";
+        assert(parse(data.dump()).can_connect(false));
+        data.erase("AuthURL");
+        data.erase("HaveNodeKey");
+        assert(!parse(data.dump()).can_connect(true));
+        data.erase("Health");
+        assert(!parse(data.dump()).can_connect(false));
+        assert(parse(data.dump()).can_connect(true));
+    }
+    for (const auto state : {"NeedsLogin","Stopped"})
+        assert(parse(nlohmann::json{{"BackendState",state},{"HaveNodeKey",true}}.dump()).can_connect(false));
+    assert(!parse("{\"BackendState\":\"NeedsMachineAuth\"}").can_connect(true));
     auto snapshot = nlohmann::json::parse(R"({"BackendState":"Running","Peer":{"a":{"HostName":"new","Online":false,"TailscaleIPs":["100.64.1.2"]}}})");
     const auto offline = parse(snapshot.dump()).peers;
     assert(offline.size() == 1 && !offline.front().online);
