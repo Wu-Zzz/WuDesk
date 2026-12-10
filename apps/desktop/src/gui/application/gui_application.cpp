@@ -1672,7 +1672,7 @@ int GuiApplication::Run(bool login_launch) {
       platform::WindowsRuntimeDaemon::Instance().Shutdown(false);
       if (!login_launch) {
         std::wstring text =
-            L"CrossDesk could not attach to the shared machine identity.\n\n";
+            L"WuDesk could not attach to the shared machine identity.\n\n";
         if (!identity_error.empty()) {
           const int needed = MultiByteToWideChar(
               CP_UTF8, 0, identity_error.data(),
@@ -1685,7 +1685,7 @@ int GuiApplication::Run(bool login_launch) {
             text += L"Reason: " + wide_error + L"\n\n";
           }
         }
-        text += L"Correct the reported problem, then open CrossDesk again.";
+        text += L"Correct the reported problem, then open WuDesk again.";
         MessageBoxW(nullptr, text.c_str(), L"WuDesk",
                     MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
       }
@@ -1859,7 +1859,7 @@ bool GuiApplication::InitializeSDL() {
 #ifdef _WIN32
   // Slint owns the visible windows. SDL needs a window of its own to take
   // ownership of the Win32 clipboard. SDL_Quit destroys it with the video driver.
-  if (!SDL_CreateWindow("CrossDesk Clipboard", 1, 1, SDL_WINDOW_HIDDEN)) {
+  if (!SDL_CreateWindow("WuDesk Clipboard", 1, 1, SDL_WINDOW_HIDDEN)) {
     LOG_WARN("Failed to create clipboard owner window: {}", SDL_GetError());
   }
 #endif
@@ -5878,7 +5878,7 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
   auto& stream = view.window;
   const auto& props = view.session;
   const auto name = SessionDisplayName(props->remote_id_);
-  auto title = "CrossDesk — " + (name.empty() ? view.endpoint : name + " (" + view.endpoint + ")");
+  auto title = "WuDesk — " + (name.empty() ? view.endpoint : name + " (" + view.endpoint + ")");
   if (view.endpoint_window_number > 1) title += " #" + std::to_string(view.endpoint_window_number);
   stream->set_session_title(UiText(title));
 #if _WIN32
@@ -8371,7 +8371,7 @@ std::string GuiApplication::DiagnosticReport(bool failure) const {
   char report[2048]{};
   if (MiniRtcReadDiagnosticReport(DiagnosticDirectory().c_str(), host.c_str(), port,
                                   failure, report, sizeof(report)) != 0) return {};
-  return std::string("CrossDesk ") + CROSSDESK_VERSION + " (" + SDL_GetPlatform() + ")\n" + report;
+  return std::string("WuDesk ") + CROSSDESK_VERSION + " (" + SDL_GetPlatform() + ")\n" + report;
 }
 
 void GuiApplication::ExportDiagnosticLogs() {
@@ -8415,7 +8415,7 @@ void GuiApplication::ExportDiagnosticLogs() {
       directories.application = exec_log_path_;
       directories.transport = dll_log_path_;
 #ifdef _WIN32
-      directories.user_profile = platform::GetLogPath("CrossDesk");
+      directories.user_profile = platform::GetLogPath("WuDesk");
       if (managed_host_frontend_) {
         directories.host = PathFromUtf8(local_host_status_.diagnostic_log_directory);
         directories.host_components = PathFromUtf8(local_host_status_.diagnostic_component_directory);

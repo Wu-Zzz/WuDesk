@@ -1,11 +1,11 @@
 {
-  "version": "1.7.9-4",
-  "androidVersionCode": 1070906,
-  "releaseName": "WuDesk 1.7.9-4",
+  "version": "1.7.9-7",
+  "androidVersionCode": 1070907,
+  "releaseName": "WuDesk 1.7.9-7",
   "downloads": {
     "android-arm64": {
-      "version": "1.7.9-6"
+      "version": "1.7.9-7"
     }
   },
-  "releaseNotes": "Tailscale 设备列表结合近期握手显示连通情况，桌面端可重试离线设备。改进内置组网的代理选路和 Windows 启动后的用户会话。\n\n桌面端默认在接电时防止空闲睡眠，仍允许锁屏和熄屏。Mac 增加被控权限提示，更新后请确认录屏和辅助功能授权。\n\nAndroid 支持应用内下载、校验和安装后续更新。请在更新前保存工作，安装会断开远程会话。"
+  "releaseNotes": "新增自动选路。关联同一台设备的局域网 IP、Tailscale IP 和备用 ID 后，点连接时优先尝试同网地址，再尝试 Tailscale，必要时回退到 ID。网络统计可显示直连和中继状态。\n\n安卓改进首次连接重试、故障提示和复制，拒绝通知后也能进入设备页。桌面端优化 Tailscale 初始化状态、macOS 权限提醒与端口占用提示。统一远控窗口、通知和系统提示中的 WuDesk 名称。"
 }

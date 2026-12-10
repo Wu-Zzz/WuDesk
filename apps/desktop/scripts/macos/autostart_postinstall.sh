@@ -11,6 +11,6 @@ while read -r account uid; do
            [ -f "$HOME/Library/LaunchAgents/WuDesk.plist" ]; then
             exec "$1" --autostart-migrate
         fi' sh "$executable" ||
-        echo "CrossDesk will retry startup migration on the next launch for $account." >&2
+        echo "WuDesk will retry startup migration on the next launch for $account." >&2
 done < <(/usr/bin/dscl . -list /Users UniqueID)
 exit 0

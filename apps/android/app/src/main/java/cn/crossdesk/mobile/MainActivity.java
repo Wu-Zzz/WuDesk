@@ -1121,7 +1121,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
                 .setMessage(L10n.tr("将配对信息添加到被控端的可信设备列表，并核对指纹。"))
                 .setView(fingerprint).setNegativeButton(L10n.tr("取消"),null)
                 .setPositiveButton(L10n.tr("复制配对信息"),(dialog,which)->{
-                    try{((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("CrossDesk",info.getString("pairing")));toast(L10n.tr("配对信息已复制。"));}
+                    try{((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("WuDesk",info.getString("pairing")));toast(L10n.tr("配对信息已复制。"));}
                     catch(Exception error){toast(L10n.tr("无法复制配对信息，请重试。"));}
                 }).show();
         });
@@ -1331,7 +1331,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
                 .setNegativeButton(L10n.tr("关闭"), null)
                 .setNeutralButton(L10n.tr("复制远端文本"), (d, w) -> {
                     if (!remoteClipboard.isEmpty()) {
-                        clipboard.setPrimaryClip(ClipData.newPlainText("CrossDesk", remoteClipboard));
+                        clipboard.setPrimaryClip(ClipData.newPlainText("WuDesk", remoteClipboard));
                     }
                 })
                 .setPositiveButton(L10n.tr("发送文本"), null).show();
@@ -1458,7 +1458,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         String keys=oldKey+"\n↓\n"+newKey;
         new AlertDialog.Builder(this).setMessage(L10n.tr("设备身份已变化。核对以下公钥指纹后，重新输入密码。")+"\n"+keys)
             .setNegativeButton(L10n.tr("取消"),null)
-            .setNeutralButton(L10n.tr("复制指纹"),(d,w)->getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("CrossDesk",keys)))
+            .setNeutralButton(L10n.tr("复制指纹"),(d,w)->getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("WuDesk",keys)))
             .setPositiveButton(L10n.tr("连接新设备"),(d,w)->{expectedHostKey=newKey;passwordSheet(id,"",true);}).show();
     }
     @Override public void passwordRejected(){

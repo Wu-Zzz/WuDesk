@@ -1378,7 +1378,7 @@ int CrossDeskServiceHost::RunServiceLoop(bool as_service) {
 
   if (console_mode_) {
     SetConsoleCtrlHandler(&CrossDeskServiceHost::ConsoleControlHandler, TRUE);
-    std::cout << "CrossDesk service running in console mode. Press "
+    std::cout << "WuDesk service running in console mode. Press "
                  "Ctrl+C to stop."
               << std::endl;
   }

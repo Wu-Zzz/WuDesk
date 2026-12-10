@@ -15822,7 +15822,7 @@
     },
     "The Windows service did not start or respond": {
       "zh-Hans": "CrossDesk 服务未能启动或未响应。",
-      "en": "The CrossDesk service did not start or respond.",
+      "en": "The WuDesk service did not start or respond.",
       "ru": "Служба CrossDesk не запустилась или не ответила.",
       "zh-Hant": "CrossDesk 服務無法啟動或沒有回應。",
       "ja": "CrossDesk サービスを起動できないか、サービスから応答がありません。",

@@ -5,7 +5,7 @@ export LC_ALL=C
 # Migration is best effort. Installing the application must remain possible
 # even when its old privacy records or the migration directory are unavailable.
 if [[ $# -lt 3 ]]; then
-    echo "CrossDesk permission migration skipped because installer arguments are missing." >&2
+    echo "WuDesk permission migration skipped because installer arguments are missing." >&2
     exit 0
 fi
 
@@ -28,19 +28,19 @@ if SIGNATURE="$(/usr/bin/codesign --display --verbose=4 "$APP_BUNDLE" 2>&1)"; th
         exit 0
     fi
 elif [[ "$SIGNATURE" != *": code object is not signed at all" ]]; then
-    echo "Could not identify the old CrossDesk signature. Preserving migration state." >&2
+    echo "Could not identify the old WuDesk signature. Preserving migration state." >&2
     exit 0
 fi
 
 STATE_DIR="${3%/}/Library/Application Support/WuDesk"
 if [[ "$EUID" -ne 0 || -L "$STATE_DIR" ]]; then
-    echo "Could not safely record the CrossDesk permission migration." >&2
+    echo "Could not safely record the WuDesk permission migration." >&2
     exit 0
 fi
 if ! /bin/mkdir -p "$STATE_DIR" ||
    [[ "$(/usr/bin/stat -f '%u' "$STATE_DIR")" != 0 ]] ||
    ! /bin/chmod 755 "$STATE_DIR"; then
-    echo "CrossDesk migration directory is unavailable. Use permission repair after installation." >&2
+    echo "WuDesk migration directory is unavailable. Use permission repair after installation." >&2
     exit 0
 fi
 
@@ -55,9 +55,9 @@ if /usr/bin/plutil -create xml1 "$TEMP_FILE" &&
    /usr/bin/plutil -convert json "$TEMP_FILE" &&
    /bin/chmod 644 "$TEMP_FILE" &&
    /bin/mv -f "$TEMP_FILE" "$STATE_DIR/permission-migration.json"; then
-    echo "Recorded CrossDesk permission migration. Quit the old app and launch the new version to continue."
+    echo "Recorded WuDesk permission migration. Quit the old app and launch the new version to continue."
 else
-    echo "Could not record CrossDesk permission migration. Use permission repair after installation." >&2
+    echo "Could not record WuDesk permission migration. Use permission repair after installation." >&2
 fi
 
 exit 0
