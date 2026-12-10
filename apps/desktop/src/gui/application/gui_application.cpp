@@ -1695,6 +1695,7 @@ int GuiApplication::Run(bool login_launch) {
 #endif
   InitializeTrustedDevices(path_manager_->GetConfigPath() / "trusted-devices");
 #ifdef __APPLE__
+  mac_permission_dialog_dismissed_ = MacPermissionReminderDismissed();
   StartMacPermissionMigration(false);
 #endif
 
@@ -3008,7 +3009,10 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
   });
   main->on_dismiss_permissions([this] {
 #ifdef __APPLE__
-    mac_permission_dialog_dismissed_ = true;
+    if (!mac_screen_recording_permission_granted_ || !mac_accessibility_permission_granted_)
+      DismissMacPermissionReminder();
+    else
+      mac_permission_dialog_dismissed_ = true;
     mac_permission_dialog_requested_ = false;
     show_request_permission_window_ = false;
 #endif
@@ -5072,8 +5076,7 @@ void GuiApplication::SyncPlatformDialogs() {
   const bool permissions_missing = !mac_screen_recording_permission_granted_ ||
                                    !mac_accessibility_permission_granted_;
   show_request_permission_window_ = !mac_permission_dialog_dismissed_ &&
-      (mac_permission_dialog_requested_ || permissions_missing ||
-       mac_microphone_state_ != MacMicrophoneState::ready);
+      (mac_permission_dialog_requested_ || permissions_missing);
   ui_->main->set_microphone_installer_available(mac_microphone_installer_available_);
   ui_->main->set_microphone_installed(mac_microphone_state_ != MacMicrophoneState::missing);
   ui_->main->set_microphone_restart_required(mac_microphone_state_ == MacMicrophoneState::restart_required);

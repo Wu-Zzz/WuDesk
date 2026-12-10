@@ -284,7 +284,12 @@ void SessionManager::SetListenerError(const std::string& address, unsigned port,
     return;
   ListenerIssue issue{address, port, error};
   listener_errors_[address] = issue;
-  listener_warnings_[address] = std::move(issue);
+  // A competing listener can be intentional (e.g. a parallel CrossDesk
+  // install), or disappear during an upgrade. Keep retrying and show the
+  // selected endpoint's live error inline. Explicit port edits still report
+  // their own failures to the editor.
+  if (error == "LanPortInUse") listener_warnings_.erase(address);
+  else listener_warnings_[address] = std::move(issue);
 }
 std::string SessionManager::ListenerError(const std::string& address) const {
   const auto it =

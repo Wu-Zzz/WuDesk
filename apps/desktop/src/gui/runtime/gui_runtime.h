@@ -301,6 +301,8 @@ class GuiRuntime : protected gui_detail::GuiState {
 
 #ifdef __APPLE__
   void StartMacPermissionMigration(bool retry);
+  bool MacPermissionReminderDismissed() const;
+  void DismissMacPermissionReminder();
   std::future<MacPermissionMigrationResult> mac_permission_migration_task_;
   bool mac_permission_migration_failed_ = false;
   bool mac_permission_dialog_dismissed_ = false;
