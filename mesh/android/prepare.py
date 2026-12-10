@@ -131,6 +131,13 @@ def integrate(ts, crossdesk, apk):
     replace(settings, '      ListItemText(R.string.bug_report, onClick = nav.onNavigateToBugReport)\n\n      Lists.ItemDivider()\n', '')
     replace(settings, '          R.string.about_tailscale,', '          title = "WuDesk",')
 
+    # Notifications are optional. On Android 13+, a denied permission can
+    # remain denied with no system prompt. Never gate the Running peer list
+    # on this application-level rationale. Leave VPN consent and Settings alone.
+    permissions = root / "src/main/java/com/tailscale/ipn/ui/model/Permissions.kt"
+    replace(permissions, "return all.mapNotNull { permission ->",
+            "return all.filterNot { it.name == Manifest.permission.POST_NOTIFICATIONS }.mapNotNull { permission ->")
+
     views = root / "src/main/java/com/tailscale/ipn/ui/view"
     shutil.copyfile(Path(__file__).with_name("WuDeskLogin.kt"), views / "WuDeskLogin.kt")
     main = views / "MainView.kt"

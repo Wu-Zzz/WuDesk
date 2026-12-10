@@ -106,7 +106,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private Dialog passwordDialog, progressDialog, privacyDialog;
     private AlertDialog disconnectDialog;
     private AlertDialog connectionDialog;
-    private String pendingConnectionMessage="";
+    private String pendingConnectionMessage="", lastConnectionMessage="";
     private AlertDialog remoteUpdateDialog;
     private AlertDialog privacyUnlockDialog;
     private RemoteVersionCheck remoteVersionCheck;
@@ -348,7 +348,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
                 if(columns!=recentColumns){recentColumns=columns;view.post(()->{if(view==recentGrid)renderRecentConnections();});}
             });renderRecentConnections();
         }
-        if(!message.isEmpty())pendingConnectionMessage=message;
+        if(!message.isEmpty()){pendingConnectionMessage=message;lastConnectionMessage=message;}
         showConnectionMessage();
     }
     private void showConnectionMessage(){
@@ -1280,9 +1280,10 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     void copyDiagnostics(boolean failure) {
         String directory = new java.io.File(getNoBackupFilesDir(), "diagnostics").getAbsolutePath();
         String report = NativeSession.diagnosticReport(directory, host, port, failure);
+        if (failure && report.isEmpty()) report = lastConnectionMessage;
         if (report.isEmpty()) { toast(L10n.tr("复制失败，请重试")); return; }
-        getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("CrossDesk",
-                "CrossDesk " + applicationVersion() + " (Android)\n" + report));
+        getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("WuDesk",
+                "WuDesk " + applicationVersion() + " (Android)\n" + report));
         toast(L10n.tr("已复制到剪贴板"));
     }
 
