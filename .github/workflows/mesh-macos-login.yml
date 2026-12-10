@@ -65,10 +65,12 @@ jobs:
           echo "$((n + 1))" > "$count"
           case "$n" in
             0|1|2) echo '{"BackendState":"NoState","Health":["fetch control key: timeout"]}'; exit 0 ;;
-            6|7|8) online=false ;;
-            *) online=true ;;
+            3|4|5) online=true; phase=initial; ts=0001-01-01T00:00:00Z ;;
+            6|7|8) online=false; phase=recent; ts=$(date -u +%FT%TZ) ;;
+            9|10|11) online=false; phase=offline; ts=0001-01-01T00:00:00Z ;;
+            *) online=true; phase=back; ts=0001-01-01T00:00:00Z ;;
           esac
-          echo '{"BackendState":"Running","Peer":{"a":{"HostName":"CI-peer","Online":' "$online" ',"TailscaleIPs":["100.64.1.2"]}}}'
+          printf '{"BackendState":"Running","Peer":{"a":{"HostName":"CI-peer-%s","Online":%s,"LastHandshake":"%s","TailscaleIPs":["100.64.1.2"]}}}\n' "$phase" "$online" "$ts"
           FIXTURE
           sudo chmod 755 "$cli"
           sudo installer -pkg ../../../bundle/WuDesk-macOS-arm64.pkg -target /

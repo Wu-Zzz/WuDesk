@@ -59,7 +59,7 @@ try:
             image=ImageGrab.grab(win32gui.GetWindowRect(window)).convert("RGB")
             rows,_=ocr(np.array(image)[:,:,::-1].copy())
             labels="".join(row[1] for row in rows or []).replace(" ","")
-            assert '已连接' in labels and '离线' in labels, 'Device panel did not report connected'
+            assert '已连接' in labels and '台设备' in labels and '在线' in labels, 'Missing connected device summary'
             print('Packaged WuDesk showed connected on a one-device network.')
             def read_window():
                 bounds=win32gui.GetWindowRect(window)
@@ -73,7 +73,7 @@ try:
                 click(matches[0])
                 time.sleep(1)
             press_label('关闭')
-            assert not any('离线' in text for text,_ in read_window()), 'Panel did not close'
+            assert not any('台设备' in text or '刷新' in text for text,_ in read_window()), 'Panel did not close'
             assert sample(7)==['Running']*7, 'Closing the panel dropped the current profile'
             print('Session remained running for 14 seconds with the device panel closed.')
             press_label('ip连接')

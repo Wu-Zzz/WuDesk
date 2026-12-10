@@ -17,16 +17,13 @@ final class PeerTests: XCTestCase {
         devices.click()
         XCTAssertTrue(button("刷新").waitForExistence(timeout: 5))
         XCTAssertTrue(button("打开 Tailscale").waitForExistence(timeout: 10))
-        let peer = button("CI-peer")
-        let refresh = app.buttons.matching(NSPredicate(format: "title == %@ OR label == %@", "刷新", "刷新")).firstMatch
-        XCTAssertTrue(peer.waitForExistence(timeout: 10), "New online peer missing without manual refresh")
-        XCTAssertTrue(peer.isEnabled)
-        refresh.click()
-        XCTAssertTrue(peer.wait(for: \.isEnabled, toEqual: false, timeout: 10))
-        XCTAssertTrue(peer.exists, "Offline peer should remain visible")
-        refresh.click()
-        XCTAssertTrue(peer.wait(for: \.isEnabled, toEqual: true, timeout: 10))
-        peer.click()
+        let refresh = button("刷新")
+        for phase in ["initial", "recent", "offline", "back"] {
+            let peer = button("CI-peer-" + phase)
+            XCTAssertTrue(peer.waitForExistence(timeout: 12), "No refresh at phase " + phase)
+            XCTAssertTrue(peer.isEnabled, "An offline report must allow a direct retry")
+            if phase == "back" { peer.click() } else { refresh.click() }
+        }
         let endpoint = NSPredicate(format: "value == %@", "100.64.1.2")
         XCTAssertTrue(app.textFields.matching(endpoint).firstMatch.waitForExistence(timeout: 8))
     }
