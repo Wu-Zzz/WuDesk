@@ -35,7 +35,10 @@ struct Session {
     Connected,
     Closing,
     Closed
-  } phase = Connecting;
+  } phase = Connecting, closed_from = Connecting;
+  bool dial_retried = false;
+  std::string expected_key;
+  std::chrono::steady_clock::time_point retry_dial_at{};
   Transport::ChannelPtr channel;
   Target target;
   std::string key, session_id, local_id, remote_id, auth_request;

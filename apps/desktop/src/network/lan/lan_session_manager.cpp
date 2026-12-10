@@ -1,4 +1,7 @@
 #include "lan_session_manager.h"
+#ifdef __ANDROID__
+#include "mobile_dial.h"
+#endif
 
 #include <openssl/crypto.h>
 
@@ -393,6 +396,7 @@ SessionManager::SessionPtr SessionManager::Connect(
   }
   auto s = std::make_shared<Session>();
   s->target = Target{target.host, {}, target.port};
+  s->expected_key = expected_key;
   s->channel = transport_.Connect(target, expected_key);
   s->password = std::move(password);
   s->epoch = epoch_;
@@ -648,6 +652,7 @@ void SessionManager::Close(const SessionPtr& s, const std::string& error) {
                                      {"session_id", s->session_id},
                                      {"seq", ++s->send_seq}}
                                     .dump());
+  s->closed_from = s->phase;
   s->phase = Session::Closing;
   s->error = error;
   Wipe(s->password);
@@ -790,6 +795,30 @@ void SessionManager::Tick() {
       }
     }
   }
+#ifdef __ANDROID__
+  // The outgoing-only manager owns at most one session. Rotate the channel
+  // before polling so a late event cannot authenticate the previous socket.
+  if (controller_peer_ && !stopping_ && !sessions_.empty()) {
+    auto s = sessions_.begin()->second;
+    if (!s->closing && s->retry_dial_at != Clock::time_point{} &&
+        Clock::now() >= s->retry_dial_at) {
+      s->retry_dial_at = {};
+      auto target = ParseDialEndpoint(s->target.address, s->target.port);
+      auto channel = transport_.Connect(target, s->expected_key);
+      sessions_.erase(s->channel->id);
+      s->channel = channel;
+      sessions_.emplace(channel->id, s);
+      s->deadline = Clock::now() + std::chrono::seconds(8);
+    }
+  }
+  auto retry_dial = [&](const SessionPtr& s, const std::string& reason) {
+    if (!controller_peer_ || stopping_ || !RetryMobileDial(*s, reason)) return false;
+    s->dial_retried = true;
+    s->retry_dial_at = Clock::now() + std::chrono::milliseconds(750);
+    transport_.Close(s->channel);
+    return true;
+  };
+#endif
   for (auto& event : transport_.Poll()) {
     auto it = sessions_.find(event.channel->id);
     if (it == sessions_.end()) {
@@ -812,7 +841,10 @@ void SessionManager::Tick() {
       it = sessions_.find(event.channel->id);
     }
     auto s = it->second;
-    if (s->closing) continue;
+    if (s->closing || s->retry_dial_at != Clock::time_point{}) continue;
+#ifdef __ANDROID__
+    if (event.kind == Transport::Event::Closed && retry_dial(s, event.payload)) continue;
+#endif
     if (hooks_.diagnostic && !s->channel->dial_diagnostic.empty() &&
         s->phase == Session::Connecting) {
       const std::string outcome =
@@ -851,13 +883,16 @@ void SessionManager::Tick() {
   }
   const auto now = Clock::now();
   for (auto& [_, s] : sessions_) {
-    if (s->closing) continue;
+    if (s->closing || s->retry_dial_at != Clock::time_point{}) continue;
     if (s->failed) {
       Fail(s, FailureReason(*s, "SecureTransportFailed"));
       continue;
     }
     if (s->phase != Session::Connected && now >= s->deadline &&
         !(s->phase == Session::Connecting && IsDnsName(s->target.address))) {
+#ifdef __ANDROID__
+      if (retry_dial(s, "Timeout")) continue;
+#endif
       Fail(s, s->phase == Session::Negotiating ? "IceConnectionTimeout"
                                                : "Timeout");
       continue;

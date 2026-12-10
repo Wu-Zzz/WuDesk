@@ -358,10 +358,18 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private void showConnectionMessage(){
         if(pendingConnectionMessage.isEmpty()||!foreground||isFinishing()||isDestroyed())return;
         if(connectionDialog!=null)connectionDialog.dismiss();
-        connectionDialog=new AlertDialog.Builder(this).setTitle(L10n.tr("连接提示")).setMessage(pendingConnectionMessage)
-                .setNeutralButton(L10n.tr("复制最近故障信息"),(d,w)->copyDiagnostics(true)).setPositiveButton(L10n.tr("确定"),null).create();
+        final String message=pendingConnectionMessage;
+        connectionDialog=new AlertDialog.Builder(this).setTitle(L10n.tr("连接提示")).setMessage(message)
+                .setNeutralButton(L10n.tr("复制最近故障信息"),null).setPositiveButton(L10n.tr("确定"),null).create();
         connectionDialog.setOnDismissListener(dialog->connectionDialog=null);
         pendingConnectionMessage="";connectionDialog.show();
+        TextView body=connectionDialog.findViewById(android.R.id.message);
+        if(body!=null)body.setTextIsSelectable(true);
+        final boolean direct=connectedRemote.contains(":");
+        connectionDialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{
+            if(direct)copyReport(message);
+            else copyDiagnostics(true);
+        });
     }
     private String id(){String value=remote.getText().toString().trim();return value.matches("[0-9 ]+")?value.replace(" ",""):value;}
     static String formatId(String value) {
@@ -1423,12 +1431,20 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     }
     void copyDiagnostics(boolean failure) {
         String directory = new java.io.File(getNoBackupFilesDir(), "diagnostics").getAbsolutePath();
-        String report = NativeSession.diagnosticReport(directory, host, port, failure);
-        if (failure && report.isEmpty()) report = lastConnectionMessage;
-        if (report.isEmpty()) { toast(L10n.tr("复制失败，请重试")); return; }
-        getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("WuDesk",
-                "WuDesk " + applicationVersion() + " (Android)\n" + report));
-        toast(L10n.tr("已复制到剪贴板"));
+        String report = failure && lastConnectionMessage.contains("WD-IP-") ? lastConnectionMessage : "";
+        if(report.isEmpty()) report=NativeSession.diagnosticReport(directory,host,port,failure);
+        if(failure && report.isEmpty()) report=lastConnectionMessage;
+        if(report.isEmpty()){toast(failure?"本次运行暂无故障信息":L10n.tr("复制失败，请重试"));return;}
+        copyReport(report);
+    }
+    private void copyReport(String report){
+        try {
+            getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("WuDesk",
+                    "WuDesk " + applicationVersion() + " (Android)\n" + report));
+            toast(L10n.tr("已复制到剪贴板"));
+        } catch (RuntimeException unavailable) {
+            toast("系统剪贴板不可用，请长按错误信息选择文字或截图");
+        }
     }
 
     @Override public void signalingEnded(String reason){

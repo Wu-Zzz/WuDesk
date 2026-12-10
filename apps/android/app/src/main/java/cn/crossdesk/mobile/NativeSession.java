@@ -173,9 +173,9 @@ final class NativeSession implements AutoCloseable {
         proxyRemoteSession = this.context.getSharedPreferences("settings", Context.MODE_PRIVATE)
                 .getBoolean(SESSION_PROXY_PREFERENCE, false);
         signalingProxy = this.context.getSharedPreferences("settings", Context.MODE_PRIVATE).getString(PROXY_PREFERENCE, "");
-        timeout = () -> fail(remote.isEmpty() ? L10n.tr("服务器连接超时，请检查服务器地址和网络")
-                : L10n.tr("连接超时，请检查设备 ID、服务器及远端在线状态"));
         direct = remote.contains(":");
+        timeout = () -> fail(direct ? DirectFailure.describe(this.context,remote,"WD-IP-SESSION_TIMEOUT") : remote.isEmpty() ? L10n.tr("服务器连接超时，请检查服务器地址和网络")
+                : L10n.tr("连接超时，请检查设备 ID、服务器及远端在线状态"));
         scope = host.toLowerCase(java.util.Locale.ROOT) + ":" + port;
         secrets = new SecretStore(this.context);
         resolutionStore = new RemoteResolutionStore(this.context);
@@ -338,6 +338,10 @@ final class NativeSession implements AutoCloseable {
                             ui(() -> { listener.idUnavailable(reason); close(); });
                         } else if (remoteUnresponsive && status == 8) fail(L10n.tr("对端未响应，请确认设备在线后重试。"));
                         else if (direct && status == 4) {
+                            if (detail.startsWith("WD-IP-")) {
+                                fail(DirectFailure.describe(context,remote,detail));
+                                return;
+                            }
                             String[] lines = (detail.isEmpty() ? "IP 直连失败，请检查电脑的直连地址和网络。" : detail).split("\n");
                             for (int i = 0; i < lines.length; i++) lines[i] = L10n.tr(lines[i]);
                             fail(String.join("\n", lines));
