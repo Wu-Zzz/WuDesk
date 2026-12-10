@@ -37,3 +37,5 @@ Windows 安装器可复用已有的 Tailscale 服务。Mac 安装器检测到官
 2. 在持有 Ed25519 私钥的发布 Mac 上运行 `python3 mesh/sign_updates.py <发行目录>`，需要 Python 的 cryptography 库。脚本会核对构建公钥，签署平台、版本、文件名、下载地址、长度和 SHA-256，并生成 `mesh-version.json`。同目录下应放置固定签名的安卓 APK，由脚本记录其大小、下载路径与 SHA-256。安卓客户端还会检查包名、版本号和已安装应用的签名证书。私钥仅保存在本地，勿上传到 Git 仓库、Actions 或 Release。请将原密钥加密备份，直接换公钥会导致旧版无法验证后续更新。
 3. 在签名后生成 `SHA256SUMS`，和三个平台的安装包、带签名的 `mesh-version.json` 一起上传。不要用源文件覆盖签名清单。若重新打包，须重新验包、签名并生成校验值。
 4. 使用 [升级验证工作流](https://github.com/Wu-Zzz/WuDesk/actions/workflows/mesh-ota.yml) 指定带同一公钥的低版本构建、候选构建及公开签名清单。发布前验证安装、启动回执和 IP 连接偏好。发布后使用 live 模式验证下载。macOS 的交互测试止于请求系统授权，安装测试在独立机器上使用已有的管理员权限。
+
+三端组网的诊断及测试范围见[连接排查](TAILSCALE_CHECKS.md)。
