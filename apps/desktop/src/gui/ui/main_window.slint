@@ -3217,9 +3217,8 @@ export component MainWindow inherits Window {
                             HorizontalLayout {
                                 alignment: end; spacing: 8px;
                                 WorkbenchButton {
+                                    // Optional audio driver readiness is shown on its own row.
                                     text: root.accessibility-granted && root.screen-recording-granted
-                                        && root.microphone-installed && !root.microphone-restart-required
-                                        && !root.permission-migration-running && !root.permission-migration-failed
                                         ? UiStrings.ok : UiStrings.permission-later;
                                     clicked => { root.dismiss-permissions(); }
                                 }
