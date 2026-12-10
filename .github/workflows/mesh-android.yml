@@ -76,6 +76,8 @@ jobs:
           test "$(grep -c '^launchable-activity:' /tmp/badging)" -eq 1
           "$bin/aapt" dump xmltree "$apk" AndroidManifest.xml > /tmp/components
           grep -F 'android.permission.BIND_VPN_SERVICE' /tmp/components
+          grep -F 'android.permission.REQUEST_INSTALL_PACKAGES' /tmp/components
+          grep -F 'io.github.wuzzz.crossdeskmesh.updates' /tmp/components
           grep -F 'cn.crossdesk.mobile.MainActivity' /tmp/components
           grep -F 'com.tailscale.ipn.MainActivity' /tmp/components
           unzip -Z1 "$apk" > /tmp/apk-files

@@ -89,6 +89,23 @@ def integrate(ts, crossdesk, apk):
     tree = ET.parse(manifest)
     app = tree.find("application")
     app.set(ATTR + "label", "WuDesk")
+    tree.getroot().insert(0, ET.Element("uses-permission", {
+        ATTR + "name": "android.permission.REQUEST_INSTALL_PACKAGES",
+    }))
+    (root / "src/main/java/com/tailscale/ipn/WuDeskUpdateProvider.kt").write_text(
+        "package com.tailscale.ipn\nclass WuDeskUpdateProvider : androidx.core.content.FileProvider()\n")
+    provider = ET.SubElement(app, "provider", {
+        ATTR + "name": "com.tailscale.ipn.WuDeskUpdateProvider",
+        ATTR + "authorities": "io.github.wuzzz.crossdeskmesh.updates",
+        ATTR + "exported": "false",
+        ATTR + "grantUriPermissions": "true",
+    })
+    ET.SubElement(provider, "meta-data", {
+        ATTR + "name": "android.support.FILE_PROVIDER_PATHS",
+        ATTR + "resource": "@xml/wudesk_update_paths",
+    })
+    (root / "src/main/res/xml/wudesk_update_paths.xml").write_text(
+        '<paths><cache-path name="apk" path="updates/" /></paths>')
     for icon in ("icon", "roundIcon"):
         app.set(ATTR + icon, "@mipmap/wudesk_launcher")
     shutil.copyfile(src / "res/mipmap-anydpi-v26/ic_launcher.xml",

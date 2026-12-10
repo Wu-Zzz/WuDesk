@@ -8,7 +8,7 @@
 
 桌面端启用 WuDesk 的 IP 直连，打开「Tailscale 设备」并登录。两端登录同一 tailnet 后，选择在线的被控电脑，确认设备指纹并输入这台电脑的直连密码。Android 默认打开远程桌面，可直接输入 ID、IP 或域名。需要组网时从首页点「Tailscale」，再从设备详情点「远程桌面」。被控端可运行 WuDesk 或 CrossDesk，需开启 IP 直连，默认端口为 52888。
 
-Windows 安装器可复用已有的 Tailscale 服务。Mac 安装器检测到官方 Tailscale 时复用其节点，否则启动内置服务。设备窗口每两秒刷新一次。在线设备排在前面，离线设备保留名称和 IP，上线后可点击连接。
+Windows 安装器可复用已有的 Tailscale 服务。Mac 安装器检测到官方 Tailscale 时复用其节点，否则启动内置服务。设备窗口每两秒刷新一次。在线设备排在前面，离线设备也可以点击尝试连接。最近 3 分钟有加密握手时，客户端会在在线状态缺失或为离线时显示最近连通迹象。
 
 ## 发布规则
 
@@ -34,6 +34,6 @@ Windows 安装器可复用已有的 Tailscale 服务。Mac 安装器检测到官
 ## 桌面更新签名
 
 1. 更新 `mesh/version.json` 中的版本、Android 版本号和更新说明。正式标签使用 `wudesk-v<版本>`，例如 `wudesk-v1.7.8-6`。将已通过构建来源和摘要核对的安装包放在独立发行目录中。
-2. 在持有 Ed25519 私钥的发布 Mac 上运行 `python3 mesh/sign_updates.py <发行目录>`，需要 Python 的 cryptography 库。脚本会核对构建公钥，签署平台、版本、文件名、下载地址、长度和 SHA-256，并生成 `mesh-version.json`。私钥仅保存在本地，勿上传到 Git 仓库、Actions 或 Release。请将原密钥加密备份，直接换公钥会导致旧版无法验证后续更新。
+2. 在持有 Ed25519 私钥的发布 Mac 上运行 `python3 mesh/sign_updates.py <发行目录>`，需要 Python 的 cryptography 库。脚本会核对构建公钥，签署平台、版本、文件名、下载地址、长度和 SHA-256，并生成 `mesh-version.json`。同目录下应放置固定签名的安卓 APK，由脚本记录其大小、下载路径与 SHA-256。安卓客户端还会检查包名、版本号和已安装应用的签名证书。私钥仅保存在本地，勿上传到 Git 仓库、Actions 或 Release。请将原密钥加密备份，直接换公钥会导致旧版无法验证后续更新。
 3. 在签名后生成 `SHA256SUMS`，和三个平台的安装包、带签名的 `mesh-version.json` 一起上传。不要用源文件覆盖签名清单。若重新打包，须重新验包、签名并生成校验值。
 4. 使用 [升级验证工作流](https://github.com/Wu-Zzz/WuDesk/actions/workflows/mesh-ota.yml) 指定带同一公钥的低版本构建、候选构建及公开签名清单。发布前验证安装、启动回执和 IP 连接偏好。发布后使用 live 模式验证下载。macOS 的交互测试止于请求系统授权，安装测试在独立机器上使用已有的管理员权限。

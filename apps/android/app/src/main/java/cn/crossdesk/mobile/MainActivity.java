@@ -1139,6 +1139,10 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if (request == ApkUpdate.PERMISSION_REQUEST) {
+            if (aboutPages != null && page.equals("about")) aboutPages.installPermissionResult();
+            return;
+        }
         if(request!=PICK_FILE&&request!=SAVE_FILE)return;
         NativeSession source=documentSession;java.io.File saved=documentToSave;
         documentSession=null;documentToSave=null;mainHandler.removeCallbacks(documentTimeout);
@@ -1715,5 +1719,6 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             if(!retained)backgroundSession.finish("");
         }
         if(!retained){if(session!=null)session.close();stopSignaling();}else{mainHandler.removeCallbacks(presenceTick);session=signaling=null;}
+        if(aboutPages!=null)aboutPages.cancelDownload();
         super.onDestroy();}
 }

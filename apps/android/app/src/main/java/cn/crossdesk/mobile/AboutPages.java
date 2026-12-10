@@ -20,6 +20,13 @@ final class AboutPages {
     private final AppUpdateChecker updates;
     private TextView updateStatus, updateLink, checkButton;
     private LinearLayout updateRow;
+    private TextView installButton;
+    private Thread transfer;
+    private int progress;
+    private String transferError = "";
+    private java.io.File ready;
+    private boolean permissionPending;
+    private String message(String zh, String en) { return L10n.isChinese() ? zh : en; }
 
     AboutPages(MainActivity activity,MobileUi ui,Runnable settings,AppUpdateChecker updates){
         this.activity=activity;this.ui=ui;this.settings=settings;this.updates=updates;
@@ -31,6 +38,7 @@ final class AboutPages {
         updateRow=ui.row();updateRow.setPadding(ui.dp(16),0,ui.dp(16),0);updateRow.addView(activity.updateDot(),ui.size(8,8));
         updateLink=ui.action("",BLUE,()->open("https://github.com/Wu-Zzz/WuDesk/releases/latest"));updateLink.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);updateLink.setPadding(ui.dp(8),ui.dp(12),0,ui.dp(12));updateRow.addView(updateLink,new LinearLayout.LayoutParams(0,-2,1));version.addView(updateRow);
         updateStatus=ui.text("",13,false);updateStatus.setPadding(ui.dp(16),ui.dp(8),ui.dp(16),ui.dp(8));version.addView(updateStatus);
+        installButton=ui.action("",BLUE,this::update);version.addView(installButton);
         checkButton=ui.action(L10n.tr("检查更新"),BLUE,activity::checkAppUpdates);version.addView(checkButton);renderUpdates();ui.gap(content,28);
         actionLink(version,L10n.tr("复制诊断 ID"),()->activity.copyDiagnostics(false));
         actionLink(version,L10n.tr("复制最近故障信息"),()->activity.copyDiagnostics(true));
@@ -54,11 +62,75 @@ final class AboutPages {
             case FAILED -> L10n.tr("检查失败，请稍后重试");
             default -> "";
         };
+        boolean supported=updates.apk!=null && ApkUpdate.PACKAGE.equals(activity.getPackageName());
+        boolean busy=transfer!=null;
+        if(ready!=null && (!supported || !ready.getName().equals(updates.apk.sha256+".apk") || !ready.isFile()))ready=null;
+        installButton.setVisibility(supported && activity.hasNetworkConsent()?View.VISIBLE:View.GONE);
+        installButton.setEnabled(!busy && updates.status!=AppUpdateChecker.Status.CHECKING);
+        installButton.setText(busy ? (progress==100 ? message("正在校验安装包…","Verifying update…")
+                : message("正在下载 ","Downloading ")+progress+"%")
+                : ready==null ? message("下载更新","Download update") : message("安装更新","Install update"));
+        if(!transferError.isEmpty() && supported && !busy)status=transferError;
         updateStatus.setText(status);updateStatus.setVisibility(status.isEmpty()?View.GONE:View.VISIBLE);
         updateStatus.setTextColor(updates.status==AppUpdateChecker.Status.FAILED?RED:SECONDARY);
-        checkButton.setEnabled(updates.status!=AppUpdateChecker.Status.CHECKING);
+        checkButton.setEnabled(!busy && updates.status!=AppUpdateChecker.Status.CHECKING);
         checkButton.setAlpha(checkButton.isEnabled()?1f:.5f);
     }
+    private void update(){
+        ApkUpdate target=updates.apk;
+        if(transfer!=null || target==null || !activity.hasNetworkConsent())return;
+        transferError="";
+        if(ready!=null && ready.isFile() && ready.getName().equals(target.sha256+".apk")){
+            try {
+                permissionPending=!activity.getPackageManager().canRequestPackageInstalls();
+                ApkUpdate.install(activity,ready);
+            } catch (RuntimeException error) {
+                permissionPending=false;
+                transferError=message("无法启动安装，请点上方版本号手动下载。","Installer unavailable. Tap the version above to download manually.");
+                renderUpdates();
+            }
+            return;
+        }
+        progress=0;
+        transfer=new Thread(()->{
+            Thread worker=Thread.currentThread();
+            try {
+                java.io.File file=target.download(activity.getApplicationContext(),pct->activity.runOnUiThread(()->{
+                    if(transfer==worker){progress=pct;renderUpdates();}
+                }));
+                activity.runOnUiThread(()->{
+                    if(transfer!=worker)return;
+                    transfer=null;
+                    ready=file;
+                    renderUpdates();
+                });
+            } catch(Exception error) {
+                activity.runOnUiThread(()->{
+                    if(transfer!=worker)return;
+                    transfer=null;
+                    transferError=message("下载或校验失败，请重试或点上方版本号手动下载。","Download or verification failed. Retry or tap the version above.");
+                    renderUpdates();
+                });
+            }
+        },"WuDesk APK update");
+        transfer.start();
+        renderUpdates();
+    }
+
+    void installPermissionResult(){
+        if(!permissionPending)return;
+        permissionPending=false;
+        if(activity.getPackageManager().canRequestPackageInstalls() && ready!=null)update();
+        else {
+            transferError=message("需允许 WuDesk 安装应用，才能继续更新。","Allow installs from WuDesk to continue.");
+            renderUpdates();
+        }
+    }
+    void cancelDownload(){
+        if(transfer!=null)transfer.interrupt();
+        transfer=null;
+    }
+
     private void components(){
         LinearLayout content=activity.formPage("open-source",L10n.tr("开源组件"),this::show);
         LinearLayout notice=activity.section(content,L10n.tr("OpenFEC 告知"));

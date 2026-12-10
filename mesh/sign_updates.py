@@ -43,6 +43,14 @@ def main():
     public = (ROOT / "packaging/update-public-key.hex").read_text(encoding="ascii").strip()
     manifest = sign_manifest(directory, json.loads((ROOT / "version.json").read_text(encoding="utf-8")),
                              private, public)
+    android = directory / "WuDesk-Android-arm64.apk"
+    if android.is_file():
+        entry = manifest["downloads"]["android-arm64"]
+        if entry["version"] != manifest["version"] or android.is_symlink():
+            raise ValueError("Expected the verified APK for this release")
+        entry.update(filename=android.name, size=android.stat().st_size,
+                     sha256=hashlib.sha256(android.read_bytes()).hexdigest(),
+                     url=f"https://github.com/Wu-Zzz/WuDesk/releases/download/wudesk-v{entry['version']}/{android.name}")
     output = directory / "mesh-version.json"
     temporary = output.with_suffix(".json.tmp")
     temporary.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

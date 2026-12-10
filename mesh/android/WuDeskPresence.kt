@@ -17,6 +17,7 @@ import com.tailscale.ipn.ui.notifier.Notifier
 import com.tailscale.ipn.ui.theme.off
 import com.tailscale.ipn.ui.theme.on
 import java.time.Instant
+import java.time.OffsetDateTime
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -45,7 +46,7 @@ internal fun WuDeskPresence(content: @Composable () -> Unit) {
           val now = Instant.now().epochSecond
           value = if (snapshot != null && snapshot.Self?.PublicKey == self && snapshot.BackendState == "Running") {
             snapshot.Peer.orEmpty().mapValues { (_, peer) ->
-              val timestamp = peer.LastHandshake?.let { runCatching { Instant.parse(it).epochSecond }.getOrNull() }
+              val timestamp = peer.LastHandshake?.let { runCatching { OffsetDateTime.parse(it).toEpochSecond() }.getOrNull() }
               when {
                 peer.Online -> Presence.ONLINE
                 timestamp != null && now - timestamp in 0L..179L -> Presence.RECENT
