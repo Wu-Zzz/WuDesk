@@ -2080,7 +2080,7 @@ void SecureInputHelperIpcServerLoop(HANDLE stop_event, DWORD session_id) {
 }
 
 void PrintUsage() {
-  std::cout << "CrossDesk session helper\n"
+  std::cout << "WuDesk session helper\n"
             << "  --session-helper             Run helper loop\n"
             << "  --secure-input-helper        Run Winlogon input helper\n"
             << "  --session-id <id>            Expected target session id\n"

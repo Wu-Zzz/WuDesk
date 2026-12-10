@@ -237,7 +237,7 @@ bool WriteMetadata(const std::filesystem::path& path, const nlohmann::json& reco
 std::string CredentialBinding(const Thumbnail::RecentConnection& connection) {
   if (connection.lan.address.empty()) return {};
   return Thumbnail::LanRecordId(connection.lan.address, connection.lan.port) + "/" +
-         (lan::IsDnsName(connection.lan.address) ? connection.lan.fingerprint : "") + "\n";
+         connection.lan.fingerprint + "\n";
 }
 
 bool ValidConnectionPassword(const Thumbnail::RecentConnection& connection) {
@@ -360,6 +360,8 @@ bool Thumbnail::WriteRecord(const RecentConnection& connection, std::optional<Fi
   }
   record["kind"] = connection.lan.address.empty() ? "cloud_id" : "lan_direct";
   record["lan"] = {{"address", connection.lan.address}, {"port", connection.lan.port}};
+  if (lan::IsIpAddress(connection.lan.address) && lan::ValidFingerprint(connection.lan.fingerprint))
+    record["ip_spki"] = connection.lan.fingerprint;
   if (connection.remember_password) {
     if (lan::IsDnsName(connection.lan.address)) {
       if (!lan::ValidFingerprint(connection.lan.fingerprint)) return false;
@@ -446,6 +448,8 @@ bool Thumbnail::ReadRecord(const std::filesystem::path& path,
     } else if (kind != "cloud_id" || !IsRemoteId(connection->remote_id))
       return false;
     const bool domain = lan::IsDnsName(connection->lan.address);
+    if (!domain && kind == "lan_direct" && lan::ValidFingerprint(record.value("ip_spki", "")))
+      connection->lan.fingerprint = record.at("ip_spki");
     const bool metadata_only = mode == ReadMode::Metadata || mode == ReadMode::Edit;
     const auto store = record.value("credential_store", "");
     if (record.value("version", 0) >= 4) {

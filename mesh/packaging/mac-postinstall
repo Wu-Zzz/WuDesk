@@ -10,7 +10,8 @@ if launchctl print "system/$job" >/dev/null 2>&1; then
 fi
 # Never run the user-installed CLI as root. Leave the bundled identity intact
 # but unload its daemon on Macs where the desktop client owns the tunnel.
-if [ -x /Applications/Tailscale.app/Contents/MacOS/Tailscale ]; then
+system_cli=/Applications/Tailscale.app/Contents/MacOS/Tailscale
+if [ -f "$system_cli" ] && [ -x "$system_cli" ]; then
     mv -f "$plist" "$bin/$job.plist.inactive"
     exit 0
 fi

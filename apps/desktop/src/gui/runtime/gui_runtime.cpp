@@ -217,10 +217,10 @@ bool StartSharedHostService(bool offer_repair, std::string& error) {
   switch (QueryCrossDeskServiceRegistration(service.wstring(), &query_error)) {
     case ServiceRegistrationState::current:
       if (StartAndWaitForCrossDeskService()) return true;
-      error = "The CrossDesk service did not start or respond";
+      error = "The WuDesk service did not start or respond";
       return false;
     case ServiceRegistrationState::query_failed:
-      error = "Cannot query the CrossDesk service registration (Windows error " +
+      error = "Cannot query the WuDesk service registration (Windows error " +
               std::to_string(query_error) + ")";
       return false;
     case ServiceRegistrationState::not_installed:

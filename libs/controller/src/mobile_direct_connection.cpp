@@ -4,6 +4,9 @@
 #include <thread>
 
 #include "lan_session_manager.h"
+#ifdef __ANDROID__
+#include "mobile_dial.h"
+#endif
 
 namespace crossdesk::mobile_controller {
 namespace {
@@ -83,6 +86,11 @@ bool DirectConnection::Start(MiniRtcPeerPtr* peer, const std::string& endpoint,
         detail = "HostKeyChanged:" + session->observed_host_key;
       else
         detail.clear();
+#ifdef __ANDROID__
+      if (status == MiniRtcConnectionFailed && session->observed_host_key.empty() &&
+          (detail.empty() || reason == "UnsupportedNetworkPath" || reason == "IceConnectionTimeout"))
+        detail = "WD-IP-" + lan::MobileFailureCode(*session);
+#endif
       notify(status, detail);
     };
     hooks.error = [](const auto&) {};

@@ -16,15 +16,28 @@ struct Peer {
     bool online = false;
     bool recent = false;
     bool known = true;
+    std::string path;
+    bool relayed = false;
     bool operator==(const Peer& other) const {
         return name == other.name && ip == other.ip && online == other.online &&
-               recent == other.recent && known == other.known;
+               recent == other.recent && known == other.known && path == other.path && relayed == other.relayed;
     }
 };
 struct Status {
     std::string state, auth_url;
     std::vector<Peer> peers;
     bool control_unreachable = false;
+    bool have_node_key = false;
+
+    bool initializing() const { return state == "NoState" || state == "Starting"; }
+
+    // A slow control connection does not invalidate a saved identity.
+    // Keep the enrollment escape hatch for a fresh, unconfigured backend.
+    bool can_connect(bool delayed) const {
+        return state == "NeedsLogin" || state == "Stopped" ||
+            (initializing() && (!auth_url.empty() ||
+              (!have_node_key && !control_unreachable && delayed)));
+    }
 };
 inline bool overlay_ipv4(std::string_view ip) {
     std::array<int, 4> bytes{};
@@ -115,6 +128,7 @@ inline bool recent_handshake(const std::string& value, std::time_t now) {
 inline Status parse(const std::string& bytes, std::time_t now = std::time(nullptr)) {
     auto data = command_json(bytes);
     Status out{data.at("BackendState").get<std::string>(), {}, {}};
+    out.have_node_key = data.value("HaveNodeKey", false);
     // Do not display raw health strings: they can contain URLs and account details.
     if (data.contains("Health") && data["Health"].is_array()) {
         for (const auto& warning : data["Health"]) {
@@ -142,7 +156,19 @@ inline Status parse(const std::string& bytes, std::time_t now = std::time(nullpt
             const bool online = known && p["Online"] == true;
             const bool recent = !online && p.contains("LastHandshake") && p["LastHandshake"].is_string() &&
                 recent_handshake(p["LastHandshake"].get_ref<const std::string&>(), now);
-            out.peers.push_back({name.empty() ? ip : name, ip, online, recent, known});
+            std::string path;
+            // Relay alone is the home region, even for idle or direct peers.
+            bool relayed = false;
+            if (p.contains("Active") && p["Active"] == true) {
+                auto present = [&](const char* key) {
+                    return p.contains(key) && p[key].is_string() && p[key] != "";
+                };
+                if (present("CurAddr")) path = "直连";
+                else if (present("PeerRelay")) path = "节点中继";
+                else if (present("Relay")) path = "中继 " + p["Relay"].get<std::string>();
+                relayed = !present("CurAddr") && (present("PeerRelay") || present("Relay"));
+            }
+            out.peers.push_back({name.empty() ? ip : name, ip, online, recent, known, path, relayed});
             break;
         }
     }

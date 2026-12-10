@@ -256,13 +256,13 @@ export global UiStrings {
     in-out property <string> wayland-recommendation-title;
     in-out property <string> wayland-recommendation-message;
     in-out property <string> wayland-notice-acknowledge: "Got it";
-    in-out property <string> service-setup-title: "Install CrossDesk Service";
+    in-out property <string> service-setup-title: "Install WuDesk Service";
     in-out property <string> service-setup-message: "Administrator permission is required to control this device while it is locked.";
     in-out property <string> service-settings-label: "Lock-screen control service";
     in-out property <string> install-service: "Install";
     in-out property <string> service-installed: "Installed";
     in-out property <string> repair-service: "Repair";
-    in-out property <string> service-repair-title: "Repair CrossDesk Service";
+    in-out property <string> service-repair-title: "Repair WuDesk Service";
     in-out property <string> service-repair-message;
     in-out property <string> do-not-remind: "Do not remind again";
     in-out property <string> notification: "Notification";
@@ -445,6 +445,17 @@ component PasswordInput inherits FlatSurface {
 import { MeshPanel, MeshPeer } from "mesh_panel.slint";
 export component MainWindow inherits Window {
     in property <bool> mesh-available;
+    in-out property <bool> route-editor;
+    in-out property <bool> route-busy;
+    in-out property <string> route-lan;
+    in-out property <string> route-tail;
+    in-out property <string> route-id;
+    in-out property <string> route-error;
+    callback route-edit(string);
+    callback route-save(bool);
+    callback route-manual(string);
+    callback route-request(string);
+    callback route-cancel();
     in property <bool> mesh-system;
     in-out property <bool> mesh-panel-open;
     in property <string> mesh-status: "正在读取 Tailscale 状态…";
@@ -657,7 +668,7 @@ export component MainWindow inherits Window {
         root.menu-open = false;
         focus-sink.focus();
     }
-    function select-connection-mode(lan: bool) {
+    public function select-connection-mode(lan: bool) {
         if root.id-connections-blocked || !root.ip-direct-enabled || root.connection-pending || root.lan-connecting || root.lan-mode == lan { return; }
         root.set-connection-mode(lan);
         root.connection-mode-changed(lan);
@@ -665,7 +676,7 @@ export component MainWindow inherits Window {
     function submit-connection() {
         if root.connection-pending || root.lan-connecting { return; }
         if root.lan-mode {
-            root.request-lan-connection(root.remote-id-input, "", false);
+            root.route-request(root.remote-id-input);
         } else { root.connect-requested(root.remote-id-input); }
     }
     public function request-lan-connection(address: string, password: string, remember: bool) {
@@ -1749,6 +1760,11 @@ export component MainWindow inherits Window {
                 x: local-card.width + 16px; y: 0px; width: local-card.width; height: parent.height;
                 Text { x: 16px; y: 14px; width: parent.width - 32px; height: 24px; overflow: elide; text: UiStrings.remote-desktop; font-size: 16px; font-weight: 600; color: WorkbenchStyle.text; }
                 Text { x: 16px; y: 38px; width: parent.width - 32px; height: 18px; text: root.lan-mode ? GalleryStrings.texts[235] : GalleryStrings.texts[84]; font-size: 11px; color: WorkbenchStyle.muted-text; overflow: elide; }
+                if root.mesh-available: WorkbenchButton {
+                    x: parent.width - self.width - 16px; y: 8px; width: 88px; height: 28px;
+                    text: "自动选路"; enabled: root.ip-direct-enabled && !root.connection-pending && !root.lan-connecting;
+                    clicked => { root.route-edit(root.remote-id-input); }
+                }
                 if root.mesh-available: WorkbenchButton {
                     x: parent.width - self.width - 16px; y: 57px; width: 112px; height: 29px;
                     text: "Tailscale 设备"; enabled: root.ip-direct-enabled && !root.connection-pending && !root.lan-connecting;
@@ -3217,9 +3233,8 @@ export component MainWindow inherits Window {
                             HorizontalLayout {
                                 alignment: end; spacing: 8px;
                                 WorkbenchButton {
+                                    // Optional audio driver readiness is shown on its own row.
                                     text: root.accessibility-granted && root.screen-recording-granted
-                                        && root.microphone-installed && !root.microphone-restart-required
-                                        && !root.permission-migration-running && !root.permission-migration-failed
                                         ? UiStrings.ok : UiStrings.permission-later;
                                     clicked => { root.dismiss-permissions(); }
                                 }
@@ -4520,7 +4535,50 @@ export component MainWindow inherits Window {
             root.mesh-panel-open = false;
             root.select-connection-mode(true);
             root.remote-id-input = ip;
-            root.request-lan-connection(ip, "", false);
+            root.route-request(ip);
+        }
+    }
+
+    if root.route-editor || root.route-busy: Rectangle {
+        background: #0006;
+        TouchArea {}
+        Rectangle {
+            width: min(430px, parent.width - 36px);
+            height: root.route-busy ? 124px : 348px;
+            border-radius: 14px; background: white;
+            TouchArea {}
+            VerticalLayout {
+                padding: 20px; spacing: 8px;
+                Text { text: root.route-busy ? "正在检测连接路径…" : "自动选路"; font-size: 18px; font-weight: 600; color: #18243a; }
+                if root.route-editor: Text { text: "关联同一台电脑的地址，以后点「连接」自动选择。"; font-size: 13px; color: #53647b; }
+                if root.route-editor: HorizontalLayout {
+                    Text { width: 108px; text: "Tailscale IP"; vertical-alignment: center; }
+                    RoundedLineEdit { text <=> root.route-tail; placeholder-text: "100.x.x.x，可指定端口"; }
+                }
+                if root.route-editor: HorizontalLayout {
+                    Text { width: 108px; text: "局域网 IP"; vertical-alignment: center; }
+                    RoundedLineEdit { text <=> root.route-lan; placeholder-text: "可选，支持 IP:端口"; }
+                }
+                if root.route-editor: HorizontalLayout {
+                    Text { width: 108px; text: "备用设备 ID"; vertical-alignment: center; }
+                    RoundedLineEdit { text <=> root.route-id; placeholder-text: "可选，9 位数字"; }
+                }
+                if root.route-editor: Text {
+                    text: root.route-error != "" ? root.route-error : "优先同网地址，再试 Tailscale。不可达或持续高延迟时尝试在线 ID。各地址独立验证密码。";
+                    color: root.route-error != "" ? #bc3232 : #53647b; font-size: 12px; wrap: word-wrap; height: 42px;
+                }
+                if root.route-editor: HorizontalLayout {
+                    spacing: 8px;
+                    WorkbenchButton { text: "解除关联"; height: 32px; clicked => { root.route-save(true); } }
+                    WorkbenchButton { text: "仅连当前地址"; height: 32px; enabled: root.remote-id-input != "";
+                        clicked => { root.route-editor = false; root.route-manual(root.remote-id-input); } }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    WorkbenchButton { text: "取消"; height: 34px; clicked => { root.route-cancel(); } }
+                    if root.route-editor: WorkbenchButton { text: "保存"; primary: true; height: 34px; clicked => { root.route-save(false); } }
+                }
+            }
         }
     }
 }

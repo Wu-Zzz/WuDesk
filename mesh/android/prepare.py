@@ -69,6 +69,10 @@ def integrate(ts, crossdesk, apk):
                     src / "java/cn/crossdesk/mobile/WuDeskLauncher.java")
     tree.write(manifest, encoding="utf-8", xml_declaration=True)
 
+    # Hosted builds can hit Maven Central rate limits on shared runner IPs.
+    for build_file in [root / "settings.gradle.kts", root / "build.gradle.kts", lib / "build.gradle.kts"]:
+        replace(build_file, "mavenCentral()", 'maven("https://maven-central.storage-download.googleapis.com/maven2/"); mavenCentral()')
+
     lib_versions = root / "gradle/libs.versions.toml"
     replace(lib_versions, "[plugins]", '[plugins]\nandroid-library = { id = "com.android.library", version.ref = "agp" }')
     with (root / "settings.gradle.kts").open("a") as settings:
@@ -131,6 +135,13 @@ def integrate(ts, crossdesk, apk):
     replace(settings, '      ListItemText(R.string.bug_report, onClick = nav.onNavigateToBugReport)\n\n      Lists.ItemDivider()\n', '')
     replace(settings, '          R.string.about_tailscale,', '          title = "WuDesk",')
 
+    # Notifications are optional. On Android 13+, a denied permission can
+    # remain denied with no system prompt. Never gate the Running peer list
+    # on this application-level rationale. Leave VPN consent and Settings alone.
+    permissions = root / "src/main/java/com/tailscale/ipn/ui/model/Permissions.kt"
+    replace(permissions, "return all.mapNotNull { permission ->",
+            "return all.filterNot { it.name == Manifest.permission.POST_NOTIFICATIONS }.mapNotNull { permission ->")
+
     views = root / "src/main/java/com/tailscale/ipn/ui/view"
     shutil.copyfile(Path(__file__).with_name("WuDeskLogin.kt"), views / "WuDeskLogin.kt")
     main = views / "MainView.kt"
@@ -149,6 +160,14 @@ def integrate(ts, crossdesk, apk):
     status = views.parent / "model/IpnState.kt"
     replace(status, '      val LastSeen: String? = null,',
             '      val LastSeen: String? = null,\n      val LastHandshake: String? = null,')
+    application = views.parent.parent / "App.kt"
+    replace(application, "libtailscale.AppContext, ViewModelStoreOwner {",
+            "libtailscale.AppContext, ViewModelStoreOwner, cn.crossdesk.mobile.MeshStatus {")
+    replace(application, "  fun getLibtailscaleApp(): libtailscale.Application {",
+            """  override fun meshStatus(): ByteArray? =
+      getLibtailscaleApp().callLocalAPI(2000L, "GET", "/localapi/v0/status", null).bodyBytes()
+
+  fun getLibtailscaleApp(): libtailscale.Application {""")
     activity = views.parent.parent / "MainActivity.kt"
     replace(activity, '      AppTheme {\n        Surface(color =',
             '      AppTheme {\n        com.tailscale.ipn.ui.view.WuDeskPresence {\n        Surface(color =')

@@ -26,6 +26,32 @@ int main() {
             {"Health", {"fetch control key: context deadline exceeded"}}}.dump());
         assert(stalled.control_unreachable && stalled.peers.empty());
     }
+    for (const auto state : {"NoState", "Starting"}) {
+        nlohmann::json data{{"BackendState",state},{"HaveNodeKey",true}};
+        assert(!parse(data.dump()).can_connect(true));
+        data["Health"] = {"Unable to connect to the Tailscale coordination server"};
+        assert(!parse(data.dump()).can_connect(true));
+        data["AuthURL"] = "https://login.tailscale.com/a/example";
+        assert(parse(data.dump()).can_connect(false));
+        data.erase("AuthURL");
+        data.erase("HaveNodeKey");
+        assert(!parse(data.dump()).can_connect(true));
+        data.erase("Health");
+        assert(!parse(data.dump()).can_connect(false));
+        assert(parse(data.dump()).can_connect(true));
+    }
+    for (const auto state : {"NeedsLogin","Stopped"})
+        assert(parse(nlohmann::json{{"BackendState",state},{"HaveNodeKey",true}}.dump()).can_connect(false));
+    assert(!parse("{\"BackendState\":\"NeedsMachineAuth\"}").can_connect(true));
+    auto active = nlohmann::json::parse(R"({"BackendState":"Running","Peer":{"a":{"TailscaleIPs":["100.64.1.2"],"Relay":"lax"}}})");
+    auto& route = active["Peer"]["a"];
+    assert(parse(active.dump()).peers.front().path.empty());
+    route["Active"] = true;
+    assert(parse(active.dump()).peers.front().path == "中继 lax");
+    route["PeerRelay"] = "another";
+    assert(parse(active.dump()).peers.front().path == "节点中继");
+    route["CurAddr"] = "192.168.0.5:41641";
+    assert(parse(active.dump()).peers.front().path == "直连");
     auto snapshot = nlohmann::json::parse(R"({"BackendState":"Running","Peer":{"a":{"HostName":"new","Online":false,"TailscaleIPs":["100.64.1.2"]}}})");
     const auto offline = parse(snapshot.dump()).peers;
     assert(offline.size() == 1 && !offline.front().online);

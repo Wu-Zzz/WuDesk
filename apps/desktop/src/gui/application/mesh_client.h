@@ -3,6 +3,9 @@
 #include <SDL3/SDL.h>
 #include <chrono>
 #include <optional>
+#ifdef __APPLE__
+#include "mesh_macos_cli.h"
+#endif
 #ifdef _WIN32
 #include "mesh_windows_command.h"
 #include "mesh_windows_session.h"
@@ -15,7 +18,8 @@ inline constexpr char kSystemTailscale[] = "/Applications/Tailscale.app/Contents
 
 inline bool use_system_tailscale() {
 #ifdef __APPLE__
-    return SDL_GetPathInfo(kSystemTailscale, nullptr);
+    // Match the installer: a partial installation cannot provide the system CLI.
+    return is_executable_file(kSystemTailscale);
 #else
     return false;
 #endif
@@ -120,6 +124,7 @@ public:
 #endif
     Command status, login;
     std::vector<Peer> displayed;
+    std::chrono::steady_clock::time_point watch_path_until{};
     std::chrono::steady_clock::time_point next{};
     std::chrono::steady_clock::time_point login_started{};
     std::string pending_url;

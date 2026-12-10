@@ -6,7 +6,7 @@
       name="CrossDesk"
       type="win32" />
 
-  <description>CrossDesk Portable Application</description>
+  <description>WuDesk Portable Application</description>
 
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>

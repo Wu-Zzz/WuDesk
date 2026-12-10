@@ -106,7 +106,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private Dialog passwordDialog, progressDialog, privacyDialog;
     private AlertDialog disconnectDialog;
     private AlertDialog connectionDialog;
-    private String pendingConnectionMessage="";
+    private String pendingConnectionMessage="", lastConnectionMessage="";
     private AlertDialog remoteUpdateDialog;
     private AlertDialog privacyUnlockDialog;
     private RemoteVersionCheck remoteVersionCheck;
@@ -326,7 +326,11 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         Runnable update=()->{connect.setEnabled(!id().isEmpty());connect.setAlpha(id().isEmpty()?.45f:1);};update.run();
         remote.addTextChangedListener(new TextWatcher(){boolean editing;public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){update.run();}public void afterTextChanged(Editable value){if(editing)return;String formatted=formatId(value.toString());if(!formatted.equals(value.toString())){editing=true;int cursor=remote.getSelectionStart(),digits=value.subSequence(0,Math.max(0,cursor)).toString().replaceAll("[^0-9]","").length();remote.setText(formatted);remote.setSelection(Math.min(formatted.length(),digits+Math.max(0,digits-1)/3));editing=false;}}});
         LinearLayout recent=column();recent.setPadding(dp(16),dp(16),dp(16),dp(16));ui.card(recent,18);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,0,1);p.topMargin=dp(20);content.addView(recent,p);
-        JSONArray records=history.list(serverKey());recentPresence.watch(records,android.os.SystemClock.elapsedRealtime());LinearLayout heading=row();heading.addView(text(L10n.tr("最近连接"),20,true),new LinearLayout.LayoutParams(0,-2,1));
+        if ("io.github.wuzzz.crossdeskmesh".equals(getPackageName())) {
+            TextView routing=ui.action("自动选路",BLUE,this::editRoutes);
+            connection.addView(routing,ui.size(-1,42));
+        }
+        JSONArray records=history.list(serverKey());watchRoutes(android.os.SystemClock.elapsedRealtime());LinearLayout heading=row();heading.addView(text(L10n.tr("最近连接"),20,true),new LinearLayout.LayoutParams(0,-2,1));
         if(!serverKey().equals(recentFilterServer)){recentFilter=null;recentFilterServer=serverKey();}
         if(records.length()>0){
             recentCount=text("",12,false);recentCount.setTextColor(SECONDARY);heading.addView(recentCount);
@@ -348,16 +352,24 @@ public final class MainActivity extends Activity implements NativeSession.Listen
                 if(columns!=recentColumns){recentColumns=columns;view.post(()->{if(view==recentGrid)renderRecentConnections();});}
             });renderRecentConnections();
         }
-        if(!message.isEmpty())pendingConnectionMessage=message;
+        if(!message.isEmpty()){pendingConnectionMessage=message;lastConnectionMessage=message;}
         showConnectionMessage();
     }
     private void showConnectionMessage(){
         if(pendingConnectionMessage.isEmpty()||!foreground||isFinishing()||isDestroyed())return;
         if(connectionDialog!=null)connectionDialog.dismiss();
-        connectionDialog=new AlertDialog.Builder(this).setTitle(L10n.tr("连接提示")).setMessage(pendingConnectionMessage)
-                .setNeutralButton(L10n.tr("复制最近故障信息"),(d,w)->copyDiagnostics(true)).setPositiveButton(L10n.tr("确定"),null).create();
+        final String message=pendingConnectionMessage;
+        connectionDialog=new AlertDialog.Builder(this).setTitle(L10n.tr("连接提示")).setMessage(message)
+                .setNeutralButton(L10n.tr("复制最近故障信息"),null).setPositiveButton(L10n.tr("确定"),null).create();
         connectionDialog.setOnDismissListener(dialog->connectionDialog=null);
         pendingConnectionMessage="";connectionDialog.show();
+        TextView body=connectionDialog.findViewById(android.R.id.message);
+        if(body!=null)body.setTextIsSelectable(true);
+        final boolean direct=connectedRemote.contains(":");
+        connectionDialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{
+            if(direct)copyReport(message);
+            else copyDiagnostics(true);
+        });
     }
     private String id(){String value=remote.getText().toString().trim();return value.matches("[0-9 ]+")?value.replace(" ",""):value;}
     static String formatId(String value) {
@@ -535,17 +547,143 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         });
         updateUngrouped.run();
     }
-    private void promptConnection(String id){
+    private AlertDialog routeProgress,routeEditor;
+    private String retryTarget="", retryPin="", retryScope="";
+    private String routeBookKey(){return "routes:"+serverKey();}
+    private void watchRoutes(long now){
+        JSONArray watched=history.list(serverKey());
+        if("io.github.wuzzz.crossdeskmesh".equals(getPackageName())){
+            try{
+                JSONArray profiles=new JSONArray(preferences.getString(routeBookKey(),"[]"));
+                for(int i=0;i<profiles.length();i++){
+                    String id=profiles.getJSONObject(i).optString("id");
+                    if(id.matches("[0-9]{9}"))watched.put(new JSONObject().put("id",id));
+                }
+            }catch(org.json.JSONException ignored){}
+        }
+        recentPresence.watch(watched,now);
+    }
+    private String pins(){
+        JSONObject pins=new JSONObject();
+        JSONArray rows=history.list(serverKey());
+        for(int i=0;i<rows.length();i++){
+            JSONObject row=rows.optJSONObject(i);
+            if(row==null||!row.optString("spki").matches("[0-9a-f]{64}"))continue;
+            try{pins.put(row.getString("id"),row.getString("spki"));}catch(org.json.JSONException ignored){}
+        }
+        return pins.toString();
+    }
+    private void editRoutes(){
+        if(session!=null||routeEditor!=null||routeProgress!=null)return;
+        final String key=routeBookKey(),book=preferences.getString(key,""),original=id();
+        JSONObject profile;
+        try{profile=new JSONObject(NativeSession.routeProfile(book,original,"{}"));}
+        catch(Exception e){toast("请核对设备地址");return;}
+        LinearLayout body=column();
+        body.setPadding(dp(20),dp(10),dp(20),dp(12));
+        body.addView(text("关联同一台电脑的地址。优先局域网，再试 Tailscale，无法连接或持续高延迟时尝试在线 ID。密码各自独立。",14,false));
+        EditText[] fields=new EditText[3];
+        String[] labels={"Tailscale IP","局域网 IP（可选）","备用设备 ID（可选）"};
+        String[] keys={"tail","local","id"};
+        for(int i=0;i<3;i++){
+            ui.gap(body,12);body.addView(text(labels[i],13,true));
+            fields[i]=field(i==2?"9 位数字":"可指定端口",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            fields[i].setSingleLine(true);fields[i].setText(profile.optString(keys[i]));
+            body.addView(fields[i],ui.size(-1,48));
+        }
+        ScrollView scroll=new ScrollView(this);scroll.addView(body);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("自动选路").setView(scroll)
+            .setPositiveButton("保存",null).setNegativeButton("取消",null)
+            .setNeutralButton("解除关联",null).create();
+        body.addView(ui.action("仅连当前地址",BLUE,()->{dialog.dismiss();promptConnection(original,false);}),ui.size(-1,44));
+        routeEditor=dialog;dialog.setOnDismissListener(d->routeEditor=null);dialog.show();
+        for(int button:new int[]{AlertDialog.BUTTON_POSITIVE,AlertDialog.BUTTON_NEUTRAL}){
+            dialog.getButton(button).setOnClickListener(v->{
+                boolean remove=button==AlertDialog.BUTTON_NEUTRAL;
+                String tail=fields[0].getText().toString().trim();
+                String next=NativeSession.editRoutes(book,original,fields[1].getText().toString().trim(),tail,
+                        fields[2].getText().toString().trim().replace(" ",""),remove);
+                if(next==null||!key.equals(routeBookKey())){toast("请核对 IP、端口和 ID，同一地址不能重复关联");return;}
+                preferences.edit().putString(key,next).apply();
+                watchRoutes(android.os.SystemClock.elapsedRealtime());
+                if(!remove)remote.setText(NativeSession.directEndpoint(tail));
+                dialog.dismiss();
+            });
+        }
+    }
+    private void route(String target,boolean automatic){
+        retryTarget=retryPin=retryScope="";
+        if(!automatic||!"io.github.wuzzz.crossdeskmesh".equals(getPackageName())){connectOrPrompt(target,"");return;}
+        String scope=routeBookKey(),book=preferences.getString(scope,""),historyPins=pins();
+        String fallback;
+        try{
+            JSONObject p=new JSONObject(NativeSession.routeProfile(book,target,historyPins));
+            fallback=p.optString("id");
+            if(p.optString("tail").isEmpty()||(p.optString("local").isEmpty()&&fallback.isEmpty())){
+                connectOrPrompt(target,"");return;
+            }
+        }catch(Exception ignored){connectOrPrompt(target,"");return;}
+        boolean available=signalState==1&&!fallback.isEmpty()&&!recentPresence.knownOffline(fallback,android.os.SystemClock.elapsedRealtime());
+        AlertDialog dialog=new AlertDialog.Builder(this).setMessage("正在检测连接路径…")
+                .setNegativeButton("取消",null).create();
+        routeProgress=dialog;dialog.setOnDismissListener(d->{if(routeProgress==dialog)routeProgress=null;});dialog.show();
+        new Thread(()->{
+            String result=NativeSession.selectRoute(book,target,historyPins,available);
+            boolean relay=false;
+            try {
+                JSONObject candidate=new JSONObject(result);
+                if (!candidate.optString("alternateId").isEmpty() && getApplicationContext() instanceof MeshStatus provider)
+                    relay=!MeshStatus.lookup(provider,candidate.getString("target").split(":",2)[0],true).isEmpty();
+            } catch (Exception unavailable) { /* Use the verified IP path. */ }
+            final boolean useAlternate=relay;
+            runOnUiThread(()->{
+                if(routeProgress!=dialog||!dialog.isShowing())return;
+                routeProgress=null;dialog.dismiss();
+                if(!foreground||session!=null||isFinishing()||isDestroyed()||!scope.equals(routeBookKey()))return;
+                try{
+                    JSONObject c=new JSONObject(result);
+                    if(useAlternate && signalState==1 && recentPresence.isOnline(fallback,android.os.SystemClock.elapsedRealtime())){
+                        toast("Tailscale 中继延迟较高，尝试 ID 连接");
+                        retryTarget=c.getString("target");
+                        retryPin=c.getString("pin");
+                        retryScope=scope;
+                        connectOrPrompt(c.getString("alternateId"),"");
+                        return;
+                    }
+                    String chosen=c.getString("target");
+                    if(chosen.isEmpty()){toast("无可用路径，请检查设备或在自动选路中手动连接。");return;}
+                    int ms=c.getInt("ms");
+                    toast(routeName(chosen)+(ms<0?"":" · "+ms+" ms"));
+                    connectOrPrompt(chosen,c.optString("pin"));
+                }catch(Exception error){toast("连接路径检测失败");}
+            });
+        },"WuDesk route").start();
+    }
+    private static String routeName(String endpoint){
+        if(!endpoint.contains(":"))return "ID";
+        if(endpoint.matches("100[.](6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])[.].*"))return "Tailscale";
+        if(endpoint.matches("(10[.]|192[.]168[.]|172[.](1[6-9]|2[0-9]|3[01])[.]).*"))return "局域网 IP";
+        return "IP";
+    }
+    private void promptConnection(String id){promptConnection(id,true);}
+    private void promptConnection(String id,boolean automatic){
+        if(routeProgress!=null)return;
         if (session != null || (passwordDialog != null && passwordDialog.isShowing()) ||
                 (privacyDialog != null && privacyDialog.isShowing())) return;
         hideKeyboard();
         final String target = id.matches("[0-9]{9}") ? id : NativeSession.directEndpoint(id);
         if (target.isEmpty()) { remote.setError(L10n.tr("请输入设备 ID、IP 或域名")); remote.requestFocus(); return; }
         if (!target.equals(id())) remote.setText(formatId(target));
-        if(!preferences.getBoolean("networkConsent",false)){consent(()->connectOrPrompt(target));return;}connectOrPrompt(target);
+        if(!preferences.getBoolean("networkConsent",false)){consent(()->route(target,automatic));return;}route(target,automatic);
     }
-    private void connectOrPrompt(String id){
+    private void connectOrPrompt(String id,String probePin){
         expectedHostKey=history.fingerprint(serverKey(),id);
+        if(!probePin.isEmpty()){
+            if(expectedHostKey.isEmpty()){
+                expectedHostKey=probePin;passwordSheet(id,"",history.remembersPassword(serverKey(),id));return;
+            }
+            if(!probePin.equals(expectedHostKey)){toast("设备身份已变化，请手动核对");return;}
+        }
         String stored;
         try{stored=history.password(serverKey(),id);}catch(Exception error){passwordSheet(id,L10n.tr("已保存密码无法读取，请重新输入"),true);return;}
         if(!stored.isEmpty()){rememberPassword=true;begin(id,stored,true);return;}
@@ -678,11 +816,16 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         video.addOnLayoutChangeListener((view,left,top,right,bottom,oldLeft,oldTop,oldRight,oldBottom)->{
             if(!pictureInPictureUi&&!isInPictureInPictureMode())updatePictureInPicture();
         });
+        if ("io.github.wuzzz.crossdeskmesh".equals(getPackageName())) {
+            controls.routeLabel=routeName(connectedRemote);
+            controls.routePeer=connectedRemote.split(":",2)[0];
+        }
         pictureInPicture.connected();updatePictureInPicture();
         syncKeyboardCapture();
     }
     private void confirmDisconnect(){disconnectDialog=new AlertDialog.Builder(this).setTitle(L10n.tr("断开远程连接？")).setMessage(L10n.tr("断开后将返回首页")).setNegativeButton(L10n.tr("取消"),null).setPositiveButton(L10n.tr("断开连接"),(d,w)->end("")).show();}
     private void end(String reason){
+        retryTarget=retryPin=retryScope="";
         releaseKeys();
         dismissPrivacyUnlockDialog();
         if(backgroundSession!=null){BackgroundSession retained=backgroundSession;backgroundSession=null;retained.detach(this);retained.finish(reason);}
@@ -978,7 +1121,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
                 .setMessage(L10n.tr("将配对信息添加到被控端的可信设备列表，并核对指纹。"))
                 .setView(fingerprint).setNegativeButton(L10n.tr("取消"),null)
                 .setPositiveButton(L10n.tr("复制配对信息"),(dialog,which)->{
-                    try{((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("CrossDesk",info.getString("pairing")));toast(L10n.tr("配对信息已复制。"));}
+                    try{((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("WuDesk",info.getString("pairing")));toast(L10n.tr("配对信息已复制。"));}
                     catch(Exception error){toast(L10n.tr("无法复制配对信息，请重试。"));}
                 }).show();
         });
@@ -1188,7 +1331,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
                 .setNegativeButton(L10n.tr("关闭"), null)
                 .setNeutralButton(L10n.tr("复制远端文本"), (d, w) -> {
                     if (!remoteClipboard.isEmpty()) {
-                        clipboard.setPrimaryClip(ClipData.newPlainText("CrossDesk", remoteClipboard));
+                        clipboard.setPrimaryClip(ClipData.newPlainText("WuDesk", remoteClipboard));
                     }
                 })
                 .setPositiveButton(L10n.tr("发送文本"), null).show();
@@ -1259,7 +1402,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     @Override public void signaling(int state,String deviceId){
         signalState=state;localIdentity=deviceId;signalError="";renderSignaling();
         if(state==1&&session!=null&&!ready)session.connectAs(deviceId);
-        long now=android.os.SystemClock.elapsedRealtime();recentPresence.watch(history.list(serverKey()),now);
+        long now=android.os.SystemClock.elapsedRealtime();watchRoutes(now);
         recentPresence.setConnected(foreground&&preferences.getBoolean("networkConsent",false)&&state==1&&!deviceId.isEmpty(),now);
         mainHandler.removeCallbacks(presenceTick);if(recentPresence.isConnected())mainHandler.postDelayed(presenceTick,1000);
     }
@@ -1274,16 +1417,34 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if(videoSettings.supported&&videoSettings.requestId==0)updateVideoSettings(videoSettings.selection, 0);
         if(foreground&&preferences.getBoolean("networkConsent",false))remoteVersionCheck.connected();
     }
+    @Override public void idUnavailable(String reason){
+        if(session==null||ready||!foreground||retryTarget.isEmpty()||!routeBookKey().equals(retryScope)){
+            ended(reason);return;
+        }
+        String target=retryTarget, pin=retryPin;
+        end("");
+        toast("ID 未响应，改用已验证的 Tailscale 地址");
+        connectOrPrompt(target,pin);
+    }
     @Override public void ended(String reason){
         if(session!=null)end(reason);
     }
     void copyDiagnostics(boolean failure) {
         String directory = new java.io.File(getNoBackupFilesDir(), "diagnostics").getAbsolutePath();
-        String report = NativeSession.diagnosticReport(directory, host, port, failure);
-        if (report.isEmpty()) { toast(L10n.tr("复制失败，请重试")); return; }
-        getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("CrossDesk",
-                "CrossDesk " + applicationVersion() + " (Android)\n" + report));
-        toast(L10n.tr("已复制到剪贴板"));
+        String report = failure && lastConnectionMessage.contains("WD-IP-") ? lastConnectionMessage : "";
+        if(report.isEmpty()) report=NativeSession.diagnosticReport(directory,host,port,failure);
+        if(failure && report.isEmpty()) report=lastConnectionMessage;
+        if(report.isEmpty()){toast(failure?"本次运行暂无故障信息":L10n.tr("复制失败，请重试"));return;}
+        copyReport(report);
+    }
+    private void copyReport(String report){
+        try {
+            getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("WuDesk",
+                    "WuDesk " + applicationVersion() + " (Android)\n" + report));
+            toast(L10n.tr("已复制到剪贴板"));
+        } catch (RuntimeException unavailable) {
+            toast("系统剪贴板不可用，请长按错误信息选择文字或截图");
+        }
     }
 
     @Override public void signalingEnded(String reason){
@@ -1297,7 +1458,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         String keys=oldKey+"\n↓\n"+newKey;
         new AlertDialog.Builder(this).setMessage(L10n.tr("设备身份已变化。核对以下公钥指纹后，重新输入密码。")+"\n"+keys)
             .setNegativeButton(L10n.tr("取消"),null)
-            .setNeutralButton(L10n.tr("复制指纹"),(d,w)->getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("CrossDesk",keys)))
+            .setNeutralButton(L10n.tr("复制指纹"),(d,w)->getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("WuDesk",keys)))
             .setPositiveButton(L10n.tr("连接新设备"),(d,w)->{expectedHostKey=newKey;passwordSheet(id,"",true);}).show();
     }
     @Override public void passwordRejected(){
@@ -1693,7 +1854,10 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         ensureSignaling();
         showConnectionMessage();
     }
-    @Override protected void onStop(){if(session!=null)session.stopMicrophone();dismissPrivacyUnlockDialog();if(controls!=null)controls.closeKeyboard();foreground=false;appUpdates.setEnabled(false);if(privacyDialog!=null)privacyDialog.dismiss();pageHost.finish();
+    @Override protected void onStop(){
+        if(routeProgress!=null){routeProgress.dismiss();routeProgress=null;}
+        if(routeEditor!=null){routeEditor.dismiss();routeEditor=null;}
+        if(session!=null)session.stopMicrophone();dismissPrivacyUnlockDialog();if(controls!=null)controls.closeKeyboard();foreground=false;appUpdates.setEnabled(false);if(privacyDialog!=null)privacyDialog.dismiss();pageHost.finish();
         markSignalingBackgrounded();
         if(connectionDialog!=null)connectionDialog.dismiss();
         // Closing native PiP is an explicit end, not a request for invisible
