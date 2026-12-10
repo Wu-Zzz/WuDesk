@@ -17,8 +17,9 @@ public:
     WindowsSession& operator=(const WindowsSession&) = delete;
     ~WindowsSession() { close(); }
 
-    void maintain(bool panel_open) {
-        if (!started_ && !panel_open) return;
+    // Bind the current user's existing profile at GUI startup. Waiting for
+    // the devices panel strands a locked host after updates and restarts.
+    void maintain() {
         if (process_) {
             if (WaitForSingleObject(process_, 0) == WAIT_TIMEOUT) return;
             close();
@@ -27,7 +28,6 @@ public:
         if (now < next_) return;
         next_ = now + std::chrono::seconds(5);
         if (!owns_service()) return;  // Do not claim another installation's user session.
-        started_ = true;
         if (!start()) close();
     }
 
@@ -36,7 +36,6 @@ public:
 private:
     HANDLE job_ = nullptr;
     HANDLE process_ = nullptr;
-    bool started_ = false;
     std::chrono::steady_clock::time_point next_{};
 
     static bool owns_service() {

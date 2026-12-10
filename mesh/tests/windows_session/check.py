@@ -44,6 +44,9 @@ try:
         for _ in range(3):
             key(win32con.VK_ESCAPE)
             time.sleep(0.5)
+        startup = sample(4)
+        assert startup[-2:] == ['Running']*2, 'Profile did not recover until opening the device panel'
+        print('Bundled network profile active before opening the device panel.', flush=True)
         point=find_button(ocr,window,False)
         assert point, 'Device button missing'
         click(point)

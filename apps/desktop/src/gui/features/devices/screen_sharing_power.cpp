@@ -1,11 +1,14 @@
 #include "features/devices/screen_sharing_power.h"
 
 #include "rd_log.h"
+#include <chrono>
 
 #ifdef _WIN32
 #include <windows.h>
 #elif defined(__APPLE__)
 #include <IOKit/pwr_mgt/IOPMLib.h>
+#include <IOKit/ps/IOPowerSources.h>
+#include <IOKit/ps/IOPSKeys.h>
 #elif defined(__linux__) && !defined(__OHOS__)
 #include <X11/Xlib.h>
 #include <X11/extensions/dpms.h>
@@ -125,6 +128,59 @@ bool WakeWaylandDisplay(DBusConnection* session) {
 #endif
 
 struct ScreenSharingPower::Impl {
+  std::chrono::steady_clock::time_point next_power_check{};
+#ifdef _WIN32
+  HANDLE standby = INVALID_HANDLE_VALUE;
+  static bool OnAc() {
+    SYSTEM_POWER_STATUS status{};
+    return GetSystemPowerStatus(&status) && status.ACLineStatus == 1;
+  }
+  void Standby(bool enable) {
+    if (enable == (standby != INVALID_HANDLE_VALUE)) return;
+    if (!enable) {
+      PowerClearRequest(standby, PowerRequestSystemRequired);
+      CloseHandle(standby);
+      standby = INVALID_HANDLE_VALUE;
+      return;
+    }
+    wchar_t text[] = L"WuDesk is available on AC power";
+    REASON_CONTEXT reason{};
+    reason.Version = POWER_REQUEST_CONTEXT_VERSION;
+    reason.Flags = POWER_REQUEST_CONTEXT_SIMPLE_STRING;
+    reason.Reason.SimpleReasonString = text;
+    standby = PowerCreateRequest(&reason);
+    if (standby != INVALID_HANDLE_VALUE && !PowerSetRequest(standby, PowerRequestSystemRequired)) {
+      CloseHandle(standby);
+      standby = INVALID_HANDLE_VALUE;
+    }
+  }
+#elif defined(__APPLE__)
+  IOPMAssertionID standby = kIOPMNullAssertionID;
+  static bool OnAc() {
+    auto sources = IOPSCopyPowerSourcesInfo();
+    if (!sources) return false;
+    auto source = IOPSGetProvidingPowerSourceType(sources);
+    bool ac = source && CFEqual(source, CFSTR(kIOPSACPowerValue));
+    CFRelease(sources);
+    return ac;
+  }
+  void Standby(bool enable) {
+    if (enable == (standby != kIOPMNullAssertionID)) return;
+    if (enable) {
+      if (IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleSystemSleep,
+              kIOPMAssertionLevelOn, CFSTR("WuDesk is available on AC power"), &standby)
+          != kIOReturnSuccess) standby = kIOPMNullAssertionID;
+    } else {
+      IOPMAssertionRelease(standby);
+      standby = kIOPMNullAssertionID;
+    }
+  }
+#else
+  static bool OnAc() { return false; }
+  void Standby(bool) {}
+#endif
+  ~Impl() { Standby(false); }
+
 #ifdef _WIN32
   HANDLE request = INVALID_HANDLE_VALUE;
   bool display = false;
@@ -135,7 +191,7 @@ struct ScreenSharingPower::Impl {
     // console session. The handle-based requests below cover the session lifetime.
     if (!SetThreadExecutionState(ES_DISPLAY_REQUIRED))
       LOG_WARN("Cannot wake the display for screen sharing");
-    wchar_t reason_text[] = L"CrossDesk is sharing the desktop";
+    wchar_t reason_text[] = L"WuDesk is sharing the desktop";
     REASON_CONTEXT reason{};
     reason.Version = POWER_REQUEST_CONTEXT_VERSION;
     reason.Flags = POWER_REQUEST_CONTEXT_SIMPLE_STRING;
@@ -169,7 +225,7 @@ struct ScreenSharingPower::Impl {
   IOPMAssertionID user_activity = kIOPMNullAssertionID;
 
   void Start() {
-    const auto reason = CFSTR("CrossDesk is sharing the desktop");
+    const auto reason = CFSTR("WuDesk is sharing the desktop");
     auto result = IOPMAssertionCreateWithName(
         kIOPMAssertionTypePreventUserIdleSystemSleep, kIOPMAssertionLevelOn,
         reason, &system);
@@ -184,7 +240,7 @@ struct ScreenSharingPower::Impl {
     // The idle-sleep assertion cannot turn an already sleeping display on.
     // Wake it so ScreenCaptureKit can enumerate it on a locked reconnect.
     result = IOPMAssertionDeclareUserActivity(
-        CFSTR("CrossDesk remote controller connected"), kIOPMUserActiveRemote,
+        CFSTR("WuDesk remote controller connected"), kIOPMUserActiveRemote,
         &user_activity);
     if (result != kIOReturnSuccess)
       LOG_WARN("Cannot wake the display for screen sharing: {}", result);
@@ -318,6 +374,18 @@ struct ScreenSharingPower::Impl {
 ScreenSharingPower::ScreenSharingPower() : impl_(std::make_unique<Impl>()) {}
 
 ScreenSharingPower::~ScreenSharingPower() { SetSharing(false); }
+
+void ScreenSharingPower::MaintainStandby(bool enabled) {
+  if (!enabled) {
+    impl_->Standby(false);
+    impl_->next_power_check = {};
+    return;
+  }
+  auto now = std::chrono::steady_clock::now();
+  if (now < impl_->next_power_check) return;
+  impl_->next_power_check = now + std::chrono::seconds(10);
+  impl_->Standby(Impl::OnAc());
+}
 
 void ScreenSharingPower::SetSharing(bool sharing) {
   if (sharing_ == sharing) return;

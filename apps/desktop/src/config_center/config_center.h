@@ -113,6 +113,8 @@ class ConfigCenter {
   int SetMuteLocalAudio(bool enabled);
   bool IsMuteLocalAudio() const { return mute_local_audio_.load(); }
   int SetLockOnDisconnect(bool enabled);
+  int SetKeepAwakeOnAc(bool enabled);
+  bool KeepAwakeOnAc() const { return keep_awake_on_ac_.load(); }
   int SetTrustedDevicesOnly(bool enabled);
   int SetSaveRemotePreviews(bool enabled);
   int SetPauseVideoWhenMinimized(bool enabled);
@@ -243,6 +245,7 @@ class ConfigCenter {
 #endif
   std::atomic<bool> mute_local_audio_{false};
   std::atomic<bool> lock_on_disconnect_{false};
+  std::atomic<bool> keep_awake_on_ac_{true};
   std::atomic<bool> trusted_devices_only_{false};
   std::atomic<bool> save_remote_previews_{true};
   std::atomic<bool> pause_video_when_minimized_{true};

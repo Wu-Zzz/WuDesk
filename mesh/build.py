@@ -37,24 +37,70 @@ def checkout_tailscale():
         raise RuntimeError(f"{TS}: expected {TS_REV}, found {actual}")
 
 
+def daemon_route_sources(windows):
+    # Only affect the bundled tailscaled. Keep proxy-assigned fake DNS addresses
+    # on their original route. Reuse Tailscale's route-change invalidation.
+    policy = Path("net/netns/wudesk_route.go")
+    mapping = {str((TS / policy).resolve()): str((MESH / "packaging" / policy.name).resolve())}
+
+    def patch(name, changes):
+        text = (TS / name).read_text()
+        for old, new in changes:
+            if text.count(old) != 1:
+                raise RuntimeError(f"Review pinned Tailscale route selection in {name}")
+            text = text.replace(old, new)
+        dest = WORK / "route-overlay" / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(text)
+        mapping[str((TS / name).resolve())] = str(dest.resolve())
+
+    if windows:
+        patch("net/netmon/interfaces_windows.go", [
+            ("var bestIface *winipcfg.IPAdapterAddresses", """var bestIface *winipcfg.IPAdapterAddresses
+    var bestProxy bool"""),
+            ("if metric < bestMetric {", """name := strings.ToLower(iface.FriendlyName() + " " + iface.Description())
+        proxy := strings.Contains(name, "mihomo") || strings.Contains(name, "clash")
+        if bestIface == nil || (bestProxy && !proxy) || (bestProxy == proxy && metric < bestMetric) {
+            bestProxy = proxy"""),
+        ])
+        patch("net/netns/netns_windows.go", [
+            ("if canV4 {\n\t\tif err := bindSocket4", """if wuSyntheticTarget(address) {
+        // Let the system route this synthetic destination to its local DNS proxy.
+        return nil
+    }
+    if defIfaceIdxV4 != 0 && ifaceIdxV4 != defIfaceIdxV4 && wuProxyTunnel(int(ifaceIdxV4)) {
+        ifaceIdxV4 = defIfaceIdxV4
+    }
+    if defIfaceIdxV6 != 0 && ifaceIdxV6 != defIfaceIdxV6 && wuProxyTunnel(int(ifaceIdxV6)) {
+        ifaceIdxV6 = defIfaceIdxV6
+    }
+    if canV4 {
+        if err := bindSocket4"""),
+        ])
+    else:
+        patch("net/netns/netns_darwin.go", [
+            ("if len(rm.Addrs) < unix.RTAX_GATEWAY {", """if rm.Index > 0 {
+            return rm.Index, nil
+        }
+        if len(rm.Addrs) <= unix.RTAX_GATEWAY {"""),
+            ("if isLocalhost(address) {", "if isLocalhost(address) || wuSyntheticTarget(address) {"),
+            ("if err2 == nil && tsif != nil && tsif.Index == idx {",
+             """if wuProxyTunnel(idx) {
+        if fallback, e := defaultIdx(); e == nil && fallback > 0 && !wuProxyTunnel(fallback) {
+            return fallback, nil
+        }
+    }
+    if err2 == nil && tsif != nil && tsif.Index == idx {"""),
+        ])
+    return mapping
+
+
 def mac_route_overlay():
-    # Keep the pinned checkout pristine. Only the daemon needs this Darwin fix.
-    relative = Path("net/netns/netns_darwin.go")
-    staging = WORK / "route-overlay"
-    override = staging / relative
-    override.parent.mkdir(parents=True, exist_ok=True)
-    original = (TS / relative).read_text()
-    check = "if len(rm.Addrs) < unix.RTAX_GATEWAY {"
-    if original.count(check) != 1:
-        raise RuntimeError("Review Darwin interface selection before updating Tailscale")
-    # Point-to-point gateways can lack a link-layer address. Use the kernel's
-    # outbound interface, retaining the caller's Tailscale loop prevention.
-    override.write_text(original.replace(check, "if rm.Index > 0 {\n\t\t\treturn rm.Index, nil\n\t\t}\n\t\tif len(rm.Addrs) <= unix.RTAX_GATEWAY {"))
-    overlay = staging / "overlay.json"
+    overlay = WORK / "mac-route.json"
     # Go uses canonical source paths on macOS (/var is a symlink to /private/var).
     proxy = Path("net/tshttpproxy/system_proxy_darwin.go")
     overlay.write_text(json.dumps({"Replace": {
-        str((TS / relative).resolve()): str(override.resolve()),
+        **daemon_route_sources(False),
         str((TS / proxy).resolve()): str((MESH / "packaging" / proxy.name).resolve()),
     }}))
     return overlay
@@ -64,6 +110,7 @@ def windows_proxy_overlay():
     source = Path("net/tshttpproxy/wudesk_proxy_windows.go")
     overlay = WORK / "windows-proxy.json"
     overlay.write_text(json.dumps({"Replace": {
+        **daemon_route_sources(True),
         str((TS / source).resolve()): str((MESH / "packaging" / source.name).resolve()),
     }}))
     return overlay
