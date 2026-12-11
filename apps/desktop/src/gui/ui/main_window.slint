@@ -1863,7 +1863,13 @@ export component MainWindow inherits Window {
             }
             WorkbenchCard {
                 x: local-card.width + 16px; y: 0px; width: local-card.width; height: parent.height;
-                Text { x: 16px; y: 14px; width: parent.width - 32px; height: 24px; overflow: elide; text: UiStrings.remote-desktop; font-size: 16px; font-weight: 600; color: WorkbenchStyle.text; }
+                if root.mesh-available: WorkbenchButton {
+                    x: parent.width - self.width - 16px; y: 12px;
+                    width: self.content-width; height: 25px; text: "Tailscale 设备";
+                    enabled: !root.connection-pending && !root.lan-connecting;
+                    clicked => { root.mesh-panel-open = true; root.mesh-refresh(); }
+                }
+                Text { x: 16px; y: 14px; width: parent.width - (root.mesh-available ? 142px : 32px); height: 24px; overflow: elide; text: UiStrings.remote-desktop; font-size: 16px; font-weight: 600; color: WorkbenchStyle.text; }
                 Text { x: 16px; y: 38px; width: parent.width - 32px; height: 29px; wrap: word-wrap; text: root.lan-mode ? GalleryStrings.texts[235] : GalleryStrings.texts[84]; font-size: 11px; color: WorkbenchStyle.muted-text; overflow: elide; }
                 HorizontalLayout {
                     x: 16px; y: 65px; width: parent.width - 32px; height: 23px; spacing: 6px;
@@ -1872,11 +1878,6 @@ export component MainWindow inherits Window {
                         text: root.lan-mode ? GalleryStrings.texts[234] : UiStrings.remote-id;
                         font-size: 12px; color: WorkbenchStyle.muted-text; overflow: elide;
                     }
-                if root.mesh-available: WorkbenchButton {
-                    width: 90px; height: 23px;
-                    text: "Tailscale 设备"; enabled: root.ip-direct-enabled && !root.connection-pending && !root.lan-connecting;
-                    clicked => { root.mesh-panel-open = true; root.mesh-refresh(); }
-                }
                     view-option := WorkbenchButton {
                         width: min(view-label.preferred-width + view-switch.width + 14px, parent.width * 0.7);
                         height: parent.height; quiet: true;
