@@ -24,6 +24,9 @@ on:
         type: boolean
         description: Sign and notarize the macOS release with Developer ID
         default: false
+      verify_run:
+        type: string
+        description: Verify existing installers from this repository without rebuilding
       build_ref:
         type: string
         description: Optional exact source commit to rebuild
@@ -32,6 +35,7 @@ permissions:
   actions: read
 jobs:
   build:
+    if: ${{ !inputs.verify_run }}
     name: ${{ matrix.platform }}
     strategy:
       fail-fast: false
@@ -110,6 +114,7 @@ jobs:
   install:
     name: Install on clean ${{ matrix.platform }} runner
     needs: build
+    if: ${{ !cancelled() && (needs.build.result == 'success' || inputs.verify_run) }}
     strategy:
       fail-fast: false
       matrix:
@@ -121,6 +126,8 @@ jobs:
         with:
           name: WuDesk-${{ matrix.platform }}
           path: bundle
+          run-id: ${{ inputs.verify_run || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Install on clean macOS runner
         if: runner.os == 'macOS'
         run: |
@@ -194,7 +201,7 @@ jobs:
   windows-session:
     name: Verify Windows user session in the packaged app
     needs: build
-    if: ${{ !inputs.mac_only && github.event_name != 'pull_request' }}
+    if: ${{ !cancelled() && !inputs.mac_only && github.event_name != 'pull_request' && (needs.build.result == 'success' || inputs.verify_run) }}
     uses: ./.github/workflows/mesh-command-test.yml
     with:
-      run_id: ${{ format('{0}', github.run_id) }}
+      run_id: ${{ inputs.verify_run || format('{0}', github.run_id) }}
