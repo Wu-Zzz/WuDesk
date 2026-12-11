@@ -4,7 +4,7 @@ import XCTest
 final class PeerTests: XCTestCase {
     func testSystemPeerRefresh() throws {
         continueAfterFailure = false
-        let app = XCUIApplication(bundleIdentifier: "io.github.wu-zzz.wudesk")
+        let app = XCUIApplication(url: URL(fileURLWithPath: "/Applications/WuDesk.app"))
         func button(_ title: String) -> XCUIElement {
             let predicate = NSPredicate(format: "title CONTAINS %@ OR label CONTAINS %@", title, title)
             return app.buttons.matching(predicate).firstMatch
