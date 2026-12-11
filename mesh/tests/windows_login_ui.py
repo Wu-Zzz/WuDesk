@@ -38,6 +38,38 @@ def find_button(ocr, window, login):
         labels = ('连接tailscale', '連接tailscale') if login else ('tailscale设备', 'tailscale設備')
         if any(name in text for name in labels):
             return left + round(sum(x for x, _ in box) / 4), top + round(sum(y for _, y in box) / 4)
+    # Use the actual button exposed to Windows accessibility when OCR cannot
+    # resolve small glyphs. The caller still clicks it and checks the result.
+    names = ("连接 Tailscale", "連接 Tailscale") if login else ("Tailscale 设备", "Tailscale 設備")
+    script = """
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+$root = [Windows.Automation.AutomationElement]::FromHandle([IntPtr][long]$env:WUDESK_TEST_HWND)
+foreach ($name in ($env:WUDESK_TEST_BUTTONS -split '[|]')) {
+  $match = New-Object Windows.Automation.PropertyCondition(
+    [Windows.Automation.AutomationElement]::NameProperty, $name)
+  foreach ($item in $root.FindAll([Windows.Automation.TreeScope]::Descendants, $match)) {
+    if (!$item.Current.IsEnabled -or $item.Current.IsOffscreen) { continue }
+    $bounds = $item.Current.BoundingRectangle
+    if (!$bounds.IsEmpty -and $bounds.Width -gt 0 -and $bounds.Height -gt 0) {
+      Write-Output ('{0} {1}' -f [int]($bounds.X + $bounds.Width / 2), [int]($bounds.Y + $bounds.Height / 2))
+      exit
+    }
+  }
+}
+"""
+    try:
+        result = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+                                capture_output=True, text=True, timeout=8,
+                                env=dict(os.environ, WUDESK_TEST_HWND=str(window),
+                                         WUDESK_TEST_BUTTONS="|".join(names)))
+        numbers = result.stdout.strip().split()
+        if result.returncode == 0 and len(numbers) == 2:
+            x, y = map(int, numbers)
+            if left <= x < right and top <= y < bottom:
+                return x, y
+    except (subprocess.TimeoutExpired, ValueError):
+        pass
     return None
 
 
