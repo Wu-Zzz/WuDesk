@@ -53,12 +53,20 @@ inline nlohmann::json command_json(const std::string& output) {
     return value.is_object() ? value : nlohmann::json(nullptr);
 }
 inline std::string login_output_url(const std::string& output) {
-    const auto obj = command_json(output);
-    if (!obj.is_object()) return {};
-    const auto url = obj.find("AuthURL");
-    if (url == obj.end() || !url->is_string()) return {};
-    const auto& value = url->get_ref<const std::string&>();
-    return login_url(value) ? value : std::string{};
+    const auto begin = output.find('{');
+    if (begin == std::string::npos) return {};
+    std::istringstream stream(output.substr(begin));
+    while (stream >> std::ws && stream.peek() == '{') {
+        nlohmann::json message;
+        try { stream >> message; }
+        catch (const nlohmann::json::exception&) { break; } // incomplete CLI output
+        const auto url = message.find("AuthURL");
+        if (url != message.end() && url->is_string()) {
+            const auto& text = url->get_ref<const std::string&>();
+            if (login_url(text)) return text;
+        }
+    }
+    return {};
 }
 inline std::string login_failure(const std::string& output) {
     if (output.find("Access is denied") != output.npos ||

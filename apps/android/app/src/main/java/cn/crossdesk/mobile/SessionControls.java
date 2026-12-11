@@ -527,8 +527,7 @@ final class SessionControls extends FrameLayout {
         View modeRow=(View)networkDetails[CONNECTION_MODE].getParent();
         modeRow.setClickable(direct);
         modeRow.setFocusable(direct);
-        String mode=routeLabel.isEmpty()?network.mode():
-                routeLabel.equals("ID")?"ID · "+network.mode():routeLabel+overlayPath;
+        String mode="Tailscale".equals(routeLabel) ? routeLabel+overlayPath : network.mode();
         if(direct) mode+=endpointsExpanded?"  ▾":"  ▸";
         String[] values={network.fps+" FPS",network.resolution(),RemoteNetworkStatistics.latency(network.latency),
                 RemoteNetworkStatistics.latency(network.rtt),mode,direct?network.report.localEndpoint:"",

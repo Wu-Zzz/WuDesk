@@ -36,7 +36,7 @@ void refresh(Client& client, Window& view) {
         if (!client.open_browser || url.empty()) return;
         client.open_browser = false;
         client.pending_url = url;
-        client.open_pending();
+        if (view.get_mesh_panel_open()) client.open_pending();
     };
     if (!view.get_mesh_panel_open()) client.initializing_since = {};
     auto login_result = client.login.poll();
@@ -44,9 +44,8 @@ void refresh(Client& client, Window& view) {
         open_login(login_output_url(login_result ? login_result->output : client.login.output()));
     if (login_result && login_result->code != 0) {
         client.open_browser = false;
-        client.login_failed = true;
+        client.login_failed = client.pending_url.empty();
         client.failure_message = login_failure(login_result->output);
-        client.pending_url.clear();
     }
     if (auto result = client.status.poll()) {
         try {
@@ -63,6 +62,7 @@ void refresh(Client& client, Window& view) {
             if (!can_connect && !client.login.active()) client.pending_url.clear();
             if (st.state == "Running") {
                 client.open_browser = false;
+                client.pending_url.clear();
                 client.login_failed = false;
                 const auto online = std::count_if(st.peers.begin(), st.peers.end(),
                                                   [](const Peer& peer) { return peer.online; });

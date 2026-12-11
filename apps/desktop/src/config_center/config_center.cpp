@@ -316,7 +316,6 @@ int ConfigCenter::Load(LoadMode mode) {
   persist_config_migration |= ini_->Delete(section_, "privacy_display_off");
 #endif
   mute_local_audio_.store(ini_->GetBoolValue(section_, "mute_local_audio", false));
-  keep_awake_on_ac_.store(ini_->GetBoolValue(section_, "keep_awake_on_ac", true));
   lock_on_disconnect_.store(
       ini_->GetBoolValue(section_, "lock_on_disconnect", false));
   trusted_devices_only_.store(
@@ -480,7 +479,6 @@ int ConfigCenter::Save() {
   ini_->SetBoolValue(section_, "privacy_display_off", privacy_mode == PrivacyScreenMode::display_off);
 #endif
   ini_->SetBoolValue(section_, "mute_local_audio", mute_local_audio_.load());
-  ini_->SetBoolValue(section_, "keep_awake_on_ac", keep_awake_on_ac_.load());
   ini_->SetBoolValue(section_, "lock_on_disconnect", lock_on_disconnect_.load());
   ini_->SetBoolValue(section_, "trusted_devices_only", trusted_devices_only_.load());
   ini_->SetBoolValue(section_, "save_remote_previews",
@@ -1017,13 +1015,6 @@ int ConfigCenter::SetMuteLocalAudio(bool enabled) {
   if (mute_local_audio_.load() == enabled) return 0;
   if (StoreValues({{"mute_local_audio", enabled ? "true" : "false"}}) != 0) return -1;
   mute_local_audio_.store(enabled);
-  return 0;
-}
-
-int ConfigCenter::SetKeepAwakeOnAc(bool enabled) {
-  if (enabled == keep_awake_on_ac_.load()) return 0;
-  if (StoreValues({{"keep_awake_on_ac", enabled ? "true" : "false"}}) != 0) return -1;
-  keep_awake_on_ac_.store(enabled);
   return 0;
 }
 

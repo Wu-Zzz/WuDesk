@@ -21,8 +21,6 @@ class ScreenSharingPower {
   ScreenSharingPower& operator=(const ScreenSharingPower&) = delete;
 
   void SetSharing(bool sharing);
-  // A separate system-only assertion while the desktop GUI is available.
-  void MaintainStandby(bool enabled);
 
  private:
   struct Impl;

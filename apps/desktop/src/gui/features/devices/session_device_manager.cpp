@@ -799,10 +799,6 @@ void SessionDeviceManager::UpdateInteractions(bool window_shortcut_in_progress) 
   // ConnectedControllers contains admitted inbound sessions. Wake before
   // querying display modes, even if capture must retry or a portal was retained.
   bool capture_needed = !controllers.empty();
-#if defined(_WIN32) || defined(__APPLE__)
-  // This preference belongs to the signed-in GUI, never a second service copy.
-  screen_sharing_power_.MaintainStandby(!owner_.unattended_host_ && owner_.config_center_->KeepAwakeOnAc());
-#endif
   screen_sharing_power_.SetSharing(capture_needed);
 
   // Restore the previous session's modes and apply the new controller's saved
@@ -1138,7 +1134,6 @@ void SessionDeviceManager::DestroyDevices() {
   wayland_share_ended_ = false;
   capture_stop_pending_ = false;
   owner_.screen_capturer_is_started_ = false;
-  screen_sharing_power_.MaintainStandby(false);
   screen_sharing_power_.SetSharing(false);
   speaker_capture_.Shutdown();
   StopMouseController(true);

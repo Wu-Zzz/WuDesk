@@ -21,6 +21,7 @@ import java.time.OffsetDateTime
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withTimeoutOrNull
 
 private enum class Presence { ONLINE, RECENT, OFFLINE, UNKNOWN }
 private val LocalPeers = compositionLocalOf<Map<String, Presence>> { emptyMap() }
@@ -37,12 +38,13 @@ internal fun WuDeskPresence(content: @Composable () -> Unit) {
     value = emptyMap()
     if (state != Ipn.State.Running || self.isNullOrEmpty()) return@produceState
     lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-      val client = Client(this)
       try {
         while (isActive) {
-          val response = CompletableDeferred<IpnState.Status?>()
-          client.status { response.complete(it.getOrNull()) }
-          val snapshot = response.await()
+          val snapshot = withTimeoutOrNull(5000) {
+            val response = CompletableDeferred<IpnState.Status?>()
+            Client(this).status { response.complete(it.getOrNull()) }
+            response.await()
+          }
           val now = Instant.now().epochSecond
           value = if (snapshot != null && snapshot.Self?.PublicKey == self && snapshot.BackendState == "Running") {
             snapshot.Peer.orEmpty().mapValues { (_, peer) ->
@@ -66,7 +68,9 @@ internal fun WuDeskPresence(content: @Composable () -> Unit) {
 
 @Composable
 private fun presence(node: Tailcfg.Node, map: Netmap.NetworkMap?): Presence {
-  if (node.StableID == map?.SelfNode?.StableID) return Presence.ONLINE
+  val state by Notifier.state.collectAsState()
+  if (state != Ipn.State.Running) return Presence.UNKNOWN
+  if (node.StableID != null && node.StableID == map?.SelfNode?.StableID) return Presence.ONLINE
   return LocalPeers.current[node.Key] ?: when (node.Online) {
     true -> Presence.ONLINE
     false -> Presence.OFFLINE

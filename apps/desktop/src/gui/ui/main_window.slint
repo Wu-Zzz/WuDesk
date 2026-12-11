@@ -1034,8 +1034,6 @@ export component MainWindow inherits Window {
     in property <[string]> privacy-mode-options;
     in property <[bool]> privacy-modes-enabled;
     in-out property <int> privacy-mode-index: 0;
-    in property <bool> standby-available: false;
-    in-out property <bool> keep-awake-on-ac: true;
     in property <bool> lock-on-disconnect-available: false;
     in-out property <bool> lock-on-disconnect-enabled: false;
     in-out property <bool> trusted-devices-only: false;
@@ -3809,11 +3807,7 @@ export component MainWindow inherits Window {
                             }
                         }
                         SettingsGroup {
-                            title: GalleryStrings.texts[123]; rows: 2 + (root.standby-available ? 1 : 0);
-                            if root.standby-available: SettingsToggleRow {
-                                label: "接通电源时防止自动睡眠";
-                                checked <=> root.keep-awake-on-ac;
-                            }
+                            title: GalleryStrings.texts[123]; rows: 2;
                             if !root.autostart-system-managed: SettingsToggleRow { label: UiStrings.autostart; checked <=> root.autostart-enabled; enabled: root.autostart-available && !root.settings-session-active; }
                             if root.autostart-system-managed: SettingsToggleRow {
                                 label: UiStrings.autostart;
