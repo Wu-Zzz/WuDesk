@@ -28,7 +28,7 @@ final class DirectFailure {
         String port = target.substring(target.lastIndexOf(':') + 1);
         String endpoint = port.matches("[0-9]{1,5}") ? " · TCP " + port : "";
         String vpn = "";
-        if (target.matches("100[.](6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])[.].*")) {
+        if (!MeshStatus.overlayIp(target).isEmpty()) {
             try {
                 ConnectivityManager manager = context.getSystemService(ConnectivityManager.class);
                 NetworkCapabilities active = manager.getNetworkCapabilities(manager.getActiveNetwork());

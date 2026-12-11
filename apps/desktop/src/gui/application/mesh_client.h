@@ -44,9 +44,11 @@ public:
     Command(const Command&) = delete;
     Command& operator=(const Command&) = delete;
     ~Command() { stop(); }
+    void cancel() { stop(); }
     const std::string& output() const { return bytes_; }
     bool active() const { return child_ != nullptr; }
-    bool start(bool login) {
+    bool start(bool login, const std::string& peer = {}) {
+        if (!peer.empty() && (login || !overlay_ipv4(peer))) return false;
         if (child_) return false;
         const auto cli = cli_path();
         if (cli.empty()) return false;
@@ -65,7 +67,8 @@ public:
             args.push_back("--socket=/var/run/crossdesk-mesh.sock");
         }
 #endif
-        if (login) args.insert(args.end(), {"up", "--json", "--timeout=90s"});
+        if (!peer.empty()) args.insert(args.end(), {"ping", "--c=2", "--timeout=2s", peer.c_str()});
+        else if (login) args.insert(args.end(), {"up", "--json", "--timeout=90s"});
         else args.insert(args.end(), {"status", "--json"});
         args.push_back(nullptr);
         auto props = SDL_CreateProperties();
@@ -123,8 +126,24 @@ class Client {
 public:
 #ifdef _WIN32
     WindowsSession session;
+#elif defined(__APPLE__)
+    std::chrono::steady_clock::time_point next_provider_check{};
 #endif
-    Command status, login;
+    Command status, login, probe;
+    std::string probe_ip;
+    bool probe_timed_out = false;
+
+    void cancel_probe() {
+        probe.cancel();
+        probe_ip.clear();
+        probe_timed_out = false;
+    }
+
+    // The native dial runs independently. Only the numeric target goes to the CLI.
+    void probe_peer(const std::string& address) {
+        cancel_probe();
+        if (overlay_ipv4(address) && probe.start(false, address)) probe_ip = address;
+    }
     std::vector<Peer> displayed;
     std::chrono::steady_clock::time_point watch_path_until{};
     std::chrono::steady_clock::time_point next{};
@@ -137,7 +156,8 @@ public:
     bool login_failed = false;
     std::string failure_message;
     void open_pending() {
-        if (login_url(pending_url)) browser_failed = !SDL_OpenURL(pending_url.c_str());
+        if (!use_system_tailscale() && login_url(pending_url))
+            browser_failed = !SDL_OpenURL(pending_url.c_str());
     }
     void sign_in() {
         if (login.active()) return;

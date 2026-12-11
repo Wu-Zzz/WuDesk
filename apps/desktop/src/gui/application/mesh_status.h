@@ -37,6 +37,11 @@ struct Status {
               (!have_node_key && !control_unreachable && delayed)));
     }
 };
+// A home DERP region or a failed probe cannot establish a media path.
+inline bool probe_timed_out(int code, std::string_view output) {
+    return code != 0 && output.find("timed out") != output.npos &&
+           output.find("pong from") == output.npos;
+}
 inline bool login_url(std::string_view url) {
     constexpr std::string_view origin = "https://login.tailscale.com/";
     return url.substr(0, origin.size()) == origin &&
@@ -120,7 +125,7 @@ inline bool recent_handshake(const std::string& value, std::time_t now) {
 inline Status parse(const std::string& bytes, std::time_t now = std::time(nullptr)) {
     auto data = command_json(bytes);
     Status out{data.at("BackendState").get<std::string>(), {}, {}};
-    out.have_node_key = data.value("HaveNodeKey", false);
+    out.have_node_key = data.contains("HaveNodeKey") && data["HaveNodeKey"] == true;
     // Do not display raw health strings: they can contain URLs and account details.
     if (data.contains("Health") && data["Health"].is_array()) {
         for (const auto& warning : data["Health"]) {
@@ -133,7 +138,8 @@ inline Status parse(const std::string& bytes, std::time_t now = std::time(nullpt
                 out.control_unreachable = true;
         }
     }
-    auto url = data.value("AuthURL", std::string{});
+    const auto url = data.contains("AuthURL") && data["AuthURL"].is_string()
+        ? data["AuthURL"].get<std::string>() : std::string{};
     if (login_url(url)) out.auth_url = url;
     if (out.state != "Running" || !data.contains("Peer") || !data["Peer"].is_object()) return out;
     for (const auto& p : data["Peer"]) {
@@ -143,8 +149,9 @@ inline Status parse(const std::string& bytes, std::time_t now = std::time(nullpt
             if (!addr.is_string()) continue;
             const auto ip = addr.get<std::string>();
             if (!overlay_ipv4(ip)) continue;
-            const auto name = p.value("HostName", std::string{});
-            const bool known = p.contains("Online") && p["Online"].is_boolean();
+            const auto name = p.contains("HostName") && p["HostName"].is_string()
+                ? p["HostName"].get<std::string>() : std::string{};
+            const bool known = !out.control_unreachable && p.contains("Online") && p["Online"].is_boolean();
             const bool online = known && p["Online"] == true;
             const bool recent = !online && p.contains("LastHandshake") && p["LastHandshake"].is_string() &&
                 recent_handshake(p["LastHandshake"].get_ref<const std::string&>(), now);
@@ -156,7 +163,7 @@ inline Status parse(const std::string& bytes, std::time_t now = std::time(nullpt
                 };
                 if (present("CurAddr")) path = "直连";
                 else if (present("PeerRelay")) path = "节点中继";
-                else if (present("Relay")) path = "中继 " + p["Relay"].get<std::string>();
+                // Active tracks outbound attempts. Relay names the home region even on timeout.
             }
             out.peers.push_back({name.empty() ? ip : name, ip, online, recent, known, path});
             break;

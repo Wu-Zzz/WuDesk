@@ -24,6 +24,8 @@ final class PeerTests: XCTestCase {
             XCTAssertTrue(peer.isEnabled, "An offline report must allow a direct retry")
             if phase == "back" { peer.click() } else { refresh.click() }
         }
+        XCTAssertTrue(button("取消").waitForExistence(timeout: 8))
+        button("取消").click()
         let endpoint = NSPredicate(format: "value == %@", "100.64.1.2:52888")
         XCTAssertTrue(app.textFields.matching(endpoint).firstMatch.waitForExistence(timeout: 8))
     }

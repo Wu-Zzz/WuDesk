@@ -1,6 +1,10 @@
 package com.tailscale.ipn.ui.view
 
+import android.content.Intent
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
@@ -47,11 +51,17 @@ internal fun WuDeskPresence(content: @Composable () -> Unit) {
           }
           val now = Instant.now().epochSecond
           value = if (snapshot != null && snapshot.Self?.PublicKey == self && snapshot.BackendState == "Running") {
+            val stale = snapshot.Health.orEmpty().any {
+              it.contains("coordination server", ignoreCase = true) ||
+                  it.contains("control server", ignoreCase = true) ||
+                  it.contains("fetch control key", ignoreCase = true)
+            }
             snapshot.Peer.orEmpty().mapValues { (_, peer) ->
               val timestamp = peer.LastHandshake?.let { runCatching { OffsetDateTime.parse(it).toEpochSecond() }.getOrNull() }
               when {
-                peer.Online -> Presence.ONLINE
+                !stale && peer.Online -> Presence.ONLINE
                 timestamp != null && now - timestamp in 0L..179L -> Presence.RECENT
+                stale -> Presence.UNKNOWN
                 else -> Presence.OFFLINE
               }
             }
@@ -94,5 +104,20 @@ internal fun peerStatus(node: Tailcfg.Node, map: Netmap.NetworkMap?): String {
     Presence.RECENT -> if (zh) "刚刚连通" else "Recently reachable"
     Presence.OFFLINE -> stringResource(R.string.not_connected)
     Presence.UNKNOWN -> if (zh) "状态未知" else "Status unknown"
+  }
+}
+
+@Composable
+internal fun WuDeskConnect(node: Tailcfg.Node) {
+  val ip = node.primaryIPv4Address ?: return
+  val context = LocalContext.current
+  val zh = LocalConfiguration.current.locales[0].language == "zh"
+  TextButton(onClick = {
+    val intent = Intent(context, cn.crossdesk.mobile.MainActivity::class.java)
+        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        .putExtra("mesh_peer", ip)
+    context.startActivity(intent)
+  }) {
+    Text(if (zh) "连接" else "Connect")
   }
 }

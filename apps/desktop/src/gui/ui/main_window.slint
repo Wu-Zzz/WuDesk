@@ -4714,6 +4714,7 @@ export component MainWindow inherits Window {
     if root.mesh-panel-open: MeshPanel {
         width: parent.width; height: parent.height;
         source-label: root.mesh-source;
+        direct-enabled: root.ip-direct-enabled;
         refresh => { root.mesh-refresh(); }
         status: root.mesh-status; peers: root.mesh-peers; can-login: root.mesh-can-login;
         close => { root.mesh-panel-open = false; }
@@ -4726,7 +4727,7 @@ export component MainWindow inherits Window {
             root.select-connection-mode(true);
             let known = root.mesh-known-endpoint(ip);
             root.remote-id-input = known == "" ? ip + ":52888" : known;
-            if known != "" { root.request-lan-connection(known, "", false, root.connect-view-only); }
+            root.request-lan-connection(root.remote-id-input, "", false, root.connect-view-only);
         }
     }
 }

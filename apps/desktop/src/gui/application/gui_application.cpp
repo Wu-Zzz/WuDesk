@@ -2755,6 +2755,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     }
   });
   main->on_lan_cancel_connect([this, main] {
+    if (!main->get_gallery_mode()) ui_->mesh_client.cancel_probe();
     if (lan_ && lan_connecting_) lan_->Close(lan_connecting_);
     lan_connecting_.reset();
     main->set_lan_connecting(false);
@@ -2768,7 +2769,11 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
       ConnectLan(std::string(address), lan::ParsePort(std::string(port)),
                  std::string(password), remember,
                  {main->get_gallery_mode(), view_only});
-      if (lan_connecting_) main->set_lan_key_change("");
+      if (lan_connecting_) {
+        main->set_lan_key_change("");
+        if (!main->get_gallery_mode())
+          ui_->mesh_client.probe_peer(lan_connecting_->target.address);
+      }
     } catch (const std::exception& error) {
       lan_error_ = error.what();
     }
@@ -3770,6 +3775,7 @@ void GuiApplication::Tick() {
     ui_->main->set_lan_password_pending(lan_->password_pending());
     ui_->main->set_lan_listening(lan_->listening());
     if (lan_connecting_ && lan_connecting_->authorized) {
+      if (!lan_dialog->get_gallery_mode()) ui_->mesh_client.cancel_probe();
       lan_dialog->set_lan_open(false);
       lan_connecting_.reset();
     } else if (lan_connecting_ && lan_connecting_->closing) {
@@ -3781,7 +3787,15 @@ void GuiApplication::Tick() {
         lan_expected_key_ = observed;
         lan_saved_password_ = false;
         lan_error_ = "HostKeyChanged";
+      } else if (!lan_dialog->get_gallery_mode() &&
+                 lan_connecting_->closed_from == lan::Session::Connecting &&
+                 (lan_connecting_->error == "Timeout" || lan_connecting_->error == "ConnectionTimeout" ||
+                  lan_connecting_->error.rfind("ConnectionFailed", 0) == 0) &&
+                 ui_->mesh_client.probe_timed_out &&
+                 ui_->mesh_client.probe_ip == lan_connecting_->target.address) {
+        lan_error_ = "MeshPeerUnreachable";
       }
+      if (!lan_dialog->get_gallery_mode()) ui_->mesh_client.cancel_probe();
       lan_connecting_.reset();
     }
     lan_dialog->set_lan_connecting(lan_connecting_ != nullptr);

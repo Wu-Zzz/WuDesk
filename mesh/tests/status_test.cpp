@@ -2,6 +2,10 @@
 #include <cassert>
 int main() {
     using namespace mesh;
+    assert(probe_timed_out(1, "ping timed out\nno reply"));
+    assert(!probe_timed_out(1, "pong from peer via DERP(hkg)\nping timed out"));
+    assert(!probe_timed_out(0, "ping timed out\npong from peer"));
+    assert(!probe_timed_out(-1, "service unavailable"));
     assert(overlay_ipv4("100.64.0.0") && overlay_ipv4("100.127.255.255"));
     for (auto ip : {"100.128.0.1","100.63.1.2","100.64.-1.1","100.64.0.256","127.0.0.1",
                     "100.64.1.1:52888","100.064.1.1","100.64.1.", "100.64.1.1.1"})
@@ -49,7 +53,16 @@ int main() {
     auto& route = active["Peer"]["a"];
     assert(parse(active.dump()).peers.front().path.empty());
     route["Active"] = true;
-    assert(parse(active.dump()).peers.front().path == "中继 lax");
+    // A failed cold dial can set Active and Relay without receiving a single packet.
+    assert(parse(active.dump()).peers.front().path.empty());
+    active["AuthURL"] = nullptr;
+    route["HostName"] = nullptr;
+    route["Online"] = true;
+    active["Health"] = {"Unable to connect to the Tailscale coordination server"};
+    const auto stale = parse(active.dump()).peers.front();
+    assert(!stale.known && !stale.online && stale.name == "100.64.1.2");
+    active.erase("Health");
+    assert(parse(active.dump()).peers.front().online);
     route["PeerRelay"] = "another";
     assert(parse(active.dump()).peers.front().path == "节点中继");
     route["CurAddr"] = "192.168.0.5:41641";

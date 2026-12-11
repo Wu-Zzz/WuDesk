@@ -1,5 +1,6 @@
 #pragma once
 #include <windows.h>
+#include "../../network/lan/overlay_ipv4.h"
 #include <chrono>
 #include <optional>
 #include <string>
@@ -15,9 +16,11 @@ public:
     Command(const Command&) = delete;
     Command& operator=(const Command&) = delete;
     ~Command() { stop(); }
+    void cancel() { stop(); }
     bool active() const { return process_ != nullptr; }
     const std::string& output() const { return bytes_; }
-    bool start(bool login) {
+    bool start(bool login, const std::string& peer = {}) {
+        if (!peer.empty() && (login || !overlay_ipv4(peer))) return false;
         if (active()) return false;
         bytes_.clear();
         std::vector<wchar_t> path(32768);
@@ -26,7 +29,12 @@ public:
         std::wstring exe(path.data(), size);
         exe.resize(exe.find_last_of(L"\\/") + 1);
         exe += L"mesh-cli.exe";
-        std::wstring command = L"\"" + exe + (login ? L"\" up --json --timeout=90s" : L"\" status --json");
+        std::wstring command = L"\"" + exe + L"\" ";
+        if (!peer.empty()) {
+            command += L"ping --c=2 --timeout=2s " + std::wstring(peer.begin(), peer.end());
+        } else {
+            command += login ? L"up --json --timeout=90s" : L"status --json";
+        }
         SECURITY_ATTRIBUTES security{sizeof(security), nullptr, TRUE};
         HANDLE write = nullptr;
         if (!CreatePipe(&read_, &write, &security, 0)) return false;

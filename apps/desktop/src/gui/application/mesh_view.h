@@ -25,6 +25,34 @@ void refresh(Client& client, Window& view) {
         view.set_mesh_peers(model);
         client.displayed = peers;
     };
+    if (const auto result = client.probe.poll()) {
+        client.probe_timed_out = mesh::probe_timed_out(result->code, result->output);
+    }
+#ifdef __APPLE__
+    // Cancel work owned by the previous provider before polling any result.
+    // A delayed AuthURL must never reopen an old account after a VPN switch.
+    if (now >= client.next_provider_check &&
+        (view.get_mesh_panel_open() || client.login.active() || client.status.active() ||
+         client.probe.active() || now < client.watch_path_until)) {
+        client.next_provider_check = now + milliseconds(500);
+        const bool system = use_system_tailscale();
+        if (client.system != system) {
+            client.next = {};
+            client.login.cancel();
+            client.status.cancel();
+            client.cancel_probe();
+            client.system = system;
+            client.open_browser = false;
+            client.pending_url.clear();
+            client.login_failed = false;
+            client.initializing_since = {};
+            replace_peers({});
+            view.set_mesh_can_login(false);
+            view.set_mesh_status("正在刷新 Tailscale 设备…");
+        }
+        view.set_mesh_source(system ? "系统 Tailscale VPN · " : "WuDesk 内置 · ");
+    }
+#endif
     auto unavailable = [&] {
         client.initializing_since = {};
         replace_peers({});
@@ -102,21 +130,6 @@ void refresh(Client& client, Window& view) {
     view.set_mesh_has_login_url(!client.pending_url.empty());
     if ((view.get_mesh_panel_open() || now < client.watch_path_until) && !client.status.active() && now >= client.next) {
         client.next = now + (client.login.active() ? seconds(1) : seconds(2));
-        const bool system = use_system_tailscale();
-        if (client.system != system) {
-            client.system = system;
-            client.open_browser = false;
-            client.pending_url.clear();
-            client.login_failed = false;
-            client.initializing_since = {};
-            replace_peers({});
-            view.set_mesh_has_login_url(false);
-            view.set_mesh_can_login(false);
-            view.set_mesh_status("正在刷新 Tailscale 设备…");
-        }
-#ifdef __APPLE__
-        view.set_mesh_source(system ? "系统 Tailscale VPN · " : "WuDesk 内置 · ");
-#endif
         if (!client.status.start(false)) unavailable();
     }
 }

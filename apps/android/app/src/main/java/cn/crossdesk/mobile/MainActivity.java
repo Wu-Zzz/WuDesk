@@ -575,10 +575,6 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         });
         updateUngrouped.run();
     }
-    private static String routeName(String endpoint){
-        if(endpoint.matches("100[.](6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])[.].*"))return "Tailscale";
-        return "";
-    }
     private void promptConnection(String id){
         promptConnection(id, connectViewOnly);
     }
@@ -726,8 +722,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             if(!pictureInPictureUi&&!isInPictureInPictureMode())updatePictureInPicture();
         });
         if ("io.github.wuzzz.crossdeskmesh".equals(getPackageName())) {
-            controls.routeLabel=routeName(connectedRemote);
-            controls.routePeer=connectedRemote.split(":",2)[0];
+            controls.routePeer = MeshStatus.overlayIp(connectedRemote);
         }
         pictureInPicture.connected();updatePictureInPicture();
         syncKeyboardCapture();
@@ -1808,15 +1803,10 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         String peer = getIntent().getStringExtra("mesh_peer");
         if (peer == null) return false;
         getIntent().removeExtra("mesh_peer");
-        if (session == null && !"home".equals(page)) home("");
+        if (session != null) return true;
+        if (!"home".equals(page)) home("");
         String known = history.knownMeshEndpoint(serverKey(), peer);
-        if (!known.isEmpty()) {
-            promptConnection(known);
-        } else {
-            remote.setText(NativeSession.directEndpoint(peer));
-            remote.setSelection(remote.length());
-            remote.requestFocus();
-        }
+        promptConnection(known.isEmpty() ? peer : known);
         return true;
     }
     @Override protected void onStart() {
