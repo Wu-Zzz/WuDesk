@@ -34,6 +34,7 @@ final class NativeSession implements AutoCloseable {
         void statistics(RemoteNetworkStatistics.Snapshot value);
         default void fileTransfer(String name,double progress,boolean sending,File received) { }
         default void controlFeedback(String message) { }
+        default void disconnectLockChanged() { }
         default void microphoneChanged() { }
         default void privacyChanged() { }
         default void displayResolutionFailed(long requestId) { }
@@ -43,7 +44,6 @@ final class NativeSession implements AutoCloseable {
         default void announcement(JSONObject message) { }
         default void announcementFailed(String requestId) { }
         default void hostKeyChanged(String expected, String observed) { ended(L10n.tr("直连证书无效")); }
-        default void idUnavailable(String reason) { ended(reason); }
         default void passwordRejected() { ended(L10n.tr("远端密码错误")); }
     }
     // Serializes all peer creation/API calls/destruction, including across activities.
@@ -56,7 +56,9 @@ final class NativeSession implements AutoCloseable {
     static final String PROXY_PREFERENCE = "signalingProxy";
     final String signalingProxy;
     static final String SESSION_PROXY_PREFERENCE = "proxyRemoteSession";
+    static final String FORCE_RELAY_PREFERENCE = "forceRelay";
     final boolean proxyRemoteSession;
+    private final boolean forceRelay;
     private final String host, scope;
     private final boolean direct;
     private final String remote;
@@ -82,8 +84,40 @@ final class NativeSession implements AutoCloseable {
     private volatile boolean viewOnly;
     boolean isViewOnly() { return viewOnly; }
     void setViewOnly(boolean value) {
+        if (viewOnly == value) return;
         viewOnly = value;
         if (value) stopMicrophone();
+        listener.disconnectLockChanged();
+    }
+    Boolean lockOnDisconnect;
+    boolean otherControllersConnected, disconnectLockFailed;
+    private long nextLockRequest, lockRequest, lockDeadline;
+    private final Runnable lockTimeout = () -> completeDisconnectLock(lockRequest, false);
+    boolean lockPending() { return lockRequest != 0; }
+    void requestDisconnectLock() {
+        if (closed || !connected || viewOnly || !Boolean.FALSE.equals(lockOnDisconnect)
+                || otherControllersConnected || lockPending()) return;
+        long request = nextLockRequest = nextLockRequest % 0xffffffffL + 1;
+        lockRequest = request;
+        lockDeadline = android.os.SystemClock.elapsedRealtime() + 10000;
+        disconnectLockFailed = false;
+        listener.disconnectLockChanged();
+        main.postDelayed(lockTimeout, 10000);
+        execute(() -> {
+            if (viewOnly || !connected || !nDisconnectLock(handle, request))
+                ui(() -> completeDisconnectLock(request, false));
+        });
+    }
+    private void completeDisconnectLock(long request, boolean accepted) {
+        if (closed || request == 0 || request != lockRequest) return;
+        main.removeCallbacks(lockTimeout);
+        lockRequest = 0;
+        if (accepted && android.os.SystemClock.elapsedRealtime() < lockDeadline) {
+            listener.ended("");
+        } else {
+            disconnectLockFailed = true;
+            listener.disconnectLockChanged();
+        }
     }
     boolean supportsMicrophone, microphoneSharing;
     private boolean windowsMicrophone;
@@ -170,6 +204,8 @@ final class NativeSession implements AutoCloseable {
     NativeSession(Context context, String host, int port, String remote, String password, Listener listener) {
         this.context = context.getApplicationContext(); this.listener = listener;
         this.host = host; this.port = port; this.remote = remote; this.password = password;
+        forceRelay = this.context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+                .getBoolean(FORCE_RELAY_PREFERENCE, false);
         proxyRemoteSession = this.context.getSharedPreferences("settings", Context.MODE_PRIVATE)
                 .getBoolean(SESSION_PROXY_PREFERENCE, false);
         signalingProxy = this.context.getSharedPreferences("settings", Context.MODE_PRIVATE).getString(PROXY_PREFERENCE, "");
@@ -270,7 +306,7 @@ final class NativeSession implements AutoCloseable {
     private void join(String deviceId) {
         if (handle == 0 || joining) return;
         joining = true;
-        if (!nConnect(handle, deviceId, remote, password, expectedKey, savedCredential)) fail(L10n.tr("无法发起远程连接"));
+        if (!nConnect(handle, deviceId, remote, password, expectedKey, savedCredential, forceRelay)) fail(L10n.tr("无法发起远程连接"));
         password = "";
     }
     // Called on arbitrary native callback threads; borrowed payloads were copied by JNI.
@@ -323,7 +359,7 @@ final class NativeSession implements AutoCloseable {
                         if (connected) return; // Repeated transport readiness is the same desktop session.
                         verifiedKey = detail;
                         connected = true; main.removeCallbacks(timeout);
-                        nReady(handle,resolutionStore.load(host,port,remote).toString().getBytes(StandardCharsets.UTF_8));
+                        nReady(handle,BuildConfig.VERSION_NAME,resolutionStore.load(host,port,remote).toString().getBytes(StandardCharsets.UTF_8));
                         scheduleFirstFrameRetry(1);
                         audio = new AudioPlayer();
                         nControl(handle, 2, 1);
@@ -333,10 +369,7 @@ final class NativeSession implements AutoCloseable {
                     else {
                         String[] reasons = {"", "", "", L10n.tr("连接已断开"), L10n.tr("连接失败"), L10n.tr("远端已关闭连接"),
                                 L10n.tr("远端密码错误"), L10n.tr("找不到该设备 ID"), L10n.tr("远端当前不可用"), L10n.tr("无法通过代理取得中继地址")};
-                        if (!direct && !connected && (status == 7 || (remoteUnresponsive && status == 8))) {
-                            String reason = status == 7 ? reasons[7] : L10n.tr("对端未响应，请确认设备在线后重试。");
-                            ui(() -> { listener.idUnavailable(reason); close(); });
-                        } else if (remoteUnresponsive && status == 8) fail(L10n.tr("对端未响应，请确认设备在线后重试。"));
+                        if (remoteUnresponsive && status == 8) fail(L10n.tr("对端未响应，请确认设备在线后重试。"));
                         else if (direct && status == 4) {
                             if (detail.startsWith("WD-IP-")) {
                                 fail(DirectFailure.describe(context,remote,detail));
@@ -359,11 +392,14 @@ final class NativeSession implements AutoCloseable {
                     });
                 } else if (type == 4) {
                     if(event.optInt("type",-1)==14){
-                        networkStatistics.receiveRemoteEncoder(event.getJSONObject("video_codec").getString("encoder"));
+                        JSONObject codec = event.getJSONObject("video_codec");
+                        networkStatistics.receiveVideoStatus(codec.getString("encoder"), codec.optString("capture_method"));
                         return;
                     }
                     JSONObject info=event.optJSONObject("host_info");
                     if(info!=null){
+                        String version = info.optString("app_version");
+                        networkStatistics.receiveHost(info.optString("platform"), nValidAppVersion(version) ? version : "");
                         // The first audio request can arrive before the host admits this controller.
                         AudioPlayer player = audio;
                         if (player != null) nControl(handle, 2, player.isEnabled() ? 1 : 0);
@@ -381,9 +417,17 @@ final class NativeSession implements AutoCloseable {
                     }
                     ui(() -> {
                         if (info != null) {
+                            Object policy = info.opt("lock_on_disconnect");
+                            lockOnDisconnect = policy instanceof Boolean ? (Boolean)policy : null;
+                            otherControllersConnected = info.optBoolean("other_controllers_connected");
+                            listener.disconnectLockChanged();
                             supportsMicrophone = info.optBoolean("supports_microphone");
                             windowsMicrophone = "windows".equals(info.optString("platform"));
                             if (!supportsMicrophone) stopMicrophone();
+                        }
+                        if (event.optInt("type", -1) == 23) {
+                            completeDisconnectLock(event.optLong("request_id"), event.optBoolean("accepted"));
+                            return;
                         }
                         if(event.optInt("type",-1)==10){
                             privacyScreen.receive(event,android.os.SystemClock.elapsedRealtime());
@@ -556,11 +600,11 @@ final class NativeSession implements AutoCloseable {
             privacyScreen.failed(request);listener.privacyChanged();
         });});
     }
-    void sendClipboard(byte[] bytes) {
+    void sendClipboard(byte[] bytes, java.util.function.Consumer<Boolean> completion) {
         if (viewOnly) return;
         execute(() -> {
-            boolean sent = connected && nClipboard(handle, bytes);
-            ui(() -> listener.controlFeedback(sent ? L10n.tr("已发送，请在远端粘贴") : L10n.tr("指令发送失败，请重试")));
+            boolean sent = !viewOnly && connected && nClipboard(handle, bytes);
+            ui(() -> completion.accept(sent));
         });
     }
     void secureAttention() {
@@ -589,7 +633,7 @@ final class NativeSession implements AutoCloseable {
     }
     @Override public void close() {
         if (closed) return;
-        closed = true; main.removeCallbacks(timeout);main.removeCallbacks(statisticsTick);main.removeCallbacks(fileTick);
+        closed = true; main.removeCallbacks(lockTimeout); main.removeCallbacks(timeout);main.removeCallbacks(statisticsTick);main.removeCallbacks(fileTick);
         RTC.execute(() -> {
             main.removeCallbacks(timeout);
             if (firstFrameRetry != null) firstFrameRetry.cancel(false);
@@ -608,13 +652,10 @@ final class NativeSession implements AutoCloseable {
     private static native String nGenerateTrustKey();
     private static native String nTrustInfo(String seed, String deviceId);
     static native String normalizeProxy(String input, boolean full);
-    static native String routeProfile(String book,String target,String pins);
-    static native String editRoutes(String book,String target,String local,String tail,String id,boolean remove);
-    static native String selectRoute(String book,String target,String pins,boolean idAvailable);
     static native String directEndpoint(String input);
     static native boolean isDomainEndpoint(String input);
-    private static native boolean nConnect(long handle, String identity, String remote, String password, String expectedKey, boolean saved);
-    private static native void nReady(long handle,byte[] displayResolutions);
+    private static native boolean nConnect(long handle, String identity, String remote, String password, String expectedKey, boolean saved, boolean forceRelay);
+    private static native void nReady(long handle,String appVersion,byte[] displayResolutions);
     private static native void nTouch(long handle, int display, float[] points, boolean pen);
     private static native void nPointer(long handle, float x, float y, int flag, int wheel);
     private static native void nGameInput(long handle, int control, float x, float y, int binding, boolean relative);
@@ -624,6 +665,7 @@ final class NativeSession implements AutoCloseable {
     private static native void nMicrophone(long handle, long request, boolean windows);
     private static native int nTickMicrophone(long handle);
     private static native void nControl(long handle, int type, int value);
+    private static native boolean nDisconnectLock(long handle, long requestId);
     private static native boolean nDisplayResolution(long handle,int displayId,String displayKey,int width,int height,long requestId);
     private static native boolean nVideoSettings(long handle,int quality,int frameRate,int preference,long requestId);
     private static native boolean nAnnouncementRequest(long handle,byte[] data);

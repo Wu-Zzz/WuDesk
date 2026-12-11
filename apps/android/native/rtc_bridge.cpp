@@ -26,7 +26,6 @@
 #include <mobile_id_proxy.h>
 #include <mobile_cursor_presentation.h>
 #include "mobile_direct_connection.h"
-#include "lan_routes.h"
 #include "../../../libs/controller/include/mobile_device_trust.h"
 #include "file_transfer_session.h"
 #include "latest_frame_worker.h"
@@ -556,32 +555,6 @@ extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(normalizeProxy)(JNIEnv* env, jcl
   if (normalize(value.data(), value.size(), url, sizeof(url)) != 0) return nullptr;
   return env->NewStringUTF(url);
 }
-extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(routeProfile)(
-    JNIEnv* env, jclass, jstring book, jstring target, jstring history) {
-  try {
-    auto pins = json::parse(String(env,history)).get<routes::Pins>();
-    auto p = routes::Find(String(env,book),String(env,target),pins);
-    return env->NewStringUTF(json{{"local",p.local},{"tail",p.tail},{"id",p.id}}.dump().c_str());
-  } catch (...) { return nullptr; }
-}
-extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(editRoutes)(
-    JNIEnv* env, jclass, jstring book, jstring target, jstring local, jstring tail, jstring id, jboolean remove) {
-  try {
-    const auto next = routes::Edit(String(env,book),String(env,target),
-        {String(env,local),String(env,tail),String(env,id)}, remove);
-    return env->NewStringUTF(next.c_str());
-  } catch (...) { return nullptr; }
-}
-extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(selectRoute)(
-    JNIEnv* env, jclass, jstring book, jstring target, jstring history, jboolean id_available) {
-  try {
-    auto pins = json::parse(String(env,history)).get<routes::Pins>();
-    auto p = routes::Find(String(env,book),String(env,target),pins);
-    if (!p.multiple()) return nullptr;
-    auto c = routes::Select(p,pins,id_available,id_available);
-    return env->NewStringUTF(json{{"target",c.target},{"ms",c.milliseconds},{"pin",c.pin},{"alternateId",c.alternate_id}}.dump().c_str());
-  } catch (...) { return nullptr; }
-}
 extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(directEndpoint)(JNIEnv* env, jclass, jstring input) {
   auto endpoint = mobile_controller::DirectConnection::Endpoint(String(env, input));
   return env->NewStringUTF(endpoint.c_str());
@@ -590,12 +563,13 @@ extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(isDomainEndpoint)(JNIEnv* env, 
   return mobile_controller::DirectConnection::IsDomain(String(env, input));
 }
 extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nConnect)(
-    JNIEnv* env, jclass, jlong handle, jstring identity, jstring remote, jstring password, jstring expectedKey, jboolean saved) {
+    JNIEnv* env, jclass, jlong handle, jstring identity, jstring remote, jstring password, jstring expectedKey, jboolean saved, jboolean force_relay) {
   auto* s = From(handle);
   if (!s || s->controller) return false;
   s->controller_login = "C-" + String(env, identity);
   s->remote = String(env, remote);
   auto params = Parameters(s, true);
+  if (force_relay && s->remote.find(':') == std::string::npos) params.turn_mode = MiniRtcTurnForceUdpTcp;
   s->controller = mobile_controller::CreateIdPeer(params, s->proxy, s->proxy_remote_session);
   if (!s->controller) return false;
   MiniRtcSetDiagnosticDirectory(s->controller, (std::filesystem::path(s->log_path).parent_path() / "diagnostics").c_str());
@@ -614,9 +588,9 @@ extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nConnect)(
   const auto join = s->remote + "@" + String(env, password);
   return MiniRtcJoinConnection(s->controller, join.c_str()) == 0;
 }
-extern "C" JNIEXPORT void JNICALL JNI_METHOD(nReady)(JNIEnv* env, jclass, jlong handle, jbyteArray preferences) {
+extern "C" JNIEXPORT void JNICALL JNI_METHOD(nReady)(JNIEnv* env, jclass, jlong handle, jstring version, jbyteArray preferences) {
   auto* s = From(handle); if (!s || !s->controller) return;
-  auto action = MakeHostInformation("CrossDesk Android", {}, true, "1.6.0", HostPlatform::Android);
+  auto action = MakeHostInformation("CrossDesk Android", {}, true, String(env, version), HostPlatform::Android);
   action.i.supports_video_codec_status = true;
   action.i.supports_cursor_image = true;
   if (preferences && env->GetArrayLength(preferences) <= 65536) {
@@ -732,6 +706,12 @@ extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nVideoSettings)(
   if (!s || !s->controller || s->stopping || request_id < 0 || request_id > UINT32_MAX) return false;
   const auto data = android_controller::VideoSettingsMessage(quality, rate, preference, static_cast<uint32_t>(request_id));
   if (data.empty()) return false;
+  return MiniRtcSendReliableDataFrame(s->controller, data.data(), data.size(), kControlStream) == 0;
+}
+extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nDisconnectLock)(JNIEnv*, jclass, jlong handle, jlong request_id) {
+  auto* s = From(handle);
+  if (!s || !s->controller || s->stopping || request_id <= 0 || request_id > UINT32_MAX) return false;
+  const auto data = mobile_controller::DisconnectLockMessage(static_cast<uint32_t>(request_id));
   return MiniRtcSendReliableDataFrame(s->controller, data.data(), data.size(), kControlStream) == 0;
 }
 extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nDisplayResolution)(

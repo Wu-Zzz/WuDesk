@@ -20,6 +20,13 @@ on:
         type: choice
         options: [macos-15, macos-26, xcode-27]
         description: Apple Silicon runner image
+      sign_macos:
+        type: boolean
+        description: Sign and notarize the macOS release with Developer ID
+        default: false
+      verify_run:
+        type: string
+        description: Verify existing installers from this repository without rebuilding
       build_ref:
         type: string
         description: Optional exact source commit to rebuild
@@ -28,6 +35,7 @@ permissions:
   actions: read
 jobs:
   build:
+    if: ${{ !inputs.verify_run }}
     name: ${{ matrix.platform }}
     strategy:
       fail-fast: false
@@ -76,10 +84,28 @@ jobs:
         with:
           path: ${{ runner.os == 'Windows' && '~/AppData/Local/.xmake/packages' || '~/.xmake/packages' }}
           key: wudesk-xmake-3.1.1-v1-${{ matrix.platform }}-${{ steps.native.outputs.toolchain }}-${{ steps.native.outputs.rtc }}-${{ hashFiles('mesh/build.py', 'apps/desktop/xmake/options.lua', 'xmake.lua', 'deps/**/xmake.lua') }}
+      - name: Import Developer ID certificates and notarization credentials
+        id: macos_signing
+        if: runner.os == 'macOS' && inputs.sign_macos
+        shell: bash
+        env:
+          MACOS_APP_CERTIFICATE_P12_BASE64: ${{ secrets.MACOS_APP_CERTIFICATE_P12_BASE64 }}
+          MACOS_INSTALLER_CERTIFICATE_P12_BASE64: ${{ secrets.MACOS_INSTALLER_CERTIFICATE_P12_BASE64 }}
+          MACOS_P12_PASSWORD: ${{ secrets.MACOS_P12_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: bash .github/scripts/setup_macos_signing.sh
+
       - name: Build two components and package
         env:
           MACOSX_DEPLOYMENT_TARGET: '14.0'
         run: python mesh/build.py
+      - name: Notarize the signed WuDesk installer
+        if: runner.os == 'macOS' && inputs.sign_macos
+        env:
+          CROSSDESK_MACOS_NOTARY_PROFILE: ${{ steps.macos_signing.outputs.notary_profile }}
+        run: bash apps/desktop/scripts/macos/notarize_pkg.sh dist/WuDesk-macOS-arm64.pkg
       - uses: actions/upload-artifact@v6
         with:
           name: WuDesk-${{ matrix.platform }}
@@ -88,6 +114,7 @@ jobs:
   install:
     name: Install on clean ${{ matrix.platform }} runner
     needs: build
+    if: ${{ !cancelled() && (needs.build.result == 'success' || inputs.verify_run) }}
     strategy:
       fail-fast: false
       matrix:
@@ -99,6 +126,8 @@ jobs:
         with:
           name: WuDesk-${{ matrix.platform }}
           path: bundle
+          run-id: ${{ inputs.verify_run || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Install on clean macOS runner
         if: runner.os == 'macOS'
         run: |
@@ -129,9 +158,12 @@ jobs:
         shell: pwsh
         run: |
           $up = Join-Path $env:RUNNER_TEMP 'official.exe'
-          curl.exe -fsSL --retry 3 -o $up 'https://github.com/kunkundi/crossdesk/releases/download/v1.7.8-1-20261201/crossdesk-win-x64-v1.7.8-1-20261201.exe'
-          if ((Get-FileHash $up).Hash -ne '6e3961ec08285e50a514906102b2ab2d2e43547aafece85001b2f2a43a78f643') { throw 'Official installer checksum mismatch' }
-          if ((Start-Process $up '/S' -Wait -PassThru).ExitCode) { throw 'Official installation failed' }
+          curl.exe -fsSL --retry 3 -o $up 'https://github.com/kunkundi/crossdesk/releases/download/v1.7.10-20261211/crossdesk-win-x64-v1.7.10-20261211.exe'
+          if ((Get-FileHash $up).Hash -ne 'e9dd3cb3eab4d331b1c812e05dcb9f0a676aaa232dfd4e813eecc8f385120363') { throw 'Official installer checksum mismatch' }
+          # The upstream silent updater reports application installation separately
+          # from optional audio/display driver preparation on a headless runner.
+          $base = Start-Process $up '/S /CROSSDESK_UPDATE' -Wait -PassThru
+          if ($base.ExitCode -notin @(0,3010)) { throw "Official installation failed ($($base.ExitCode))" }
           $official = (Get-CimInstance Win32_Service -Filter "Name='CrossDeskService'").PathName
           if (!$official) { throw 'Original service missing' }
           $pkg = Resolve-Path bundle/WuDesk-Windows-x64.exe
@@ -151,12 +183,28 @@ jobs:
           }
           if (!$st -or $st.BackendState -notin @('Stopped','NeedsLogin','Running')) { throw "Network service unavailable" }
           Write-Host "Network state: $($st.BackendState)"
-          if (!(Test-Path "$app\WuDesk.exe")) { throw "CrossDesk executable missing" }
+          if (!(Test-Path "$app\WuDesk.exe")) { throw "WuDesk executable missing" }
+          $providers = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers'
+          $upstreamId = '{FBEC31A3-7425-4EB0-9A95-C0F61B79CF3A}'
+          $wuId = '{673AB18A-EE4E-4951-83BC-F4D9E9D67C1F}'
+          foreach ($id in $upstreamId, $wuId) {
+            if (!(Test-Path "$providers\$id")) { throw "Missing credential provider $id" }
+            $server = (Get-Item "HKLM:\SOFTWARE\Classes\CLSID\$id\InprocServer32").GetValue('')
+            $dll = if ($id -eq $wuId) { 'wudesk_unlock.dll' } else { 'crossdesk_unlock.dll' }
+            if ($server -ine "$env:SystemRoot\System32\$dll" -or !(Test-Path $server)) {
+              throw "Incorrect credential provider registration for $dll"
+            }
+          }
+          $remove = Start-Process "$app\uninstall.exe" -ArgumentList "/S _?=$app" -Wait -PassThru
+          if ($remove.ExitCode -notin @(0,3010) -or (Test-Path "$providers\$wuId")) { throw 'WuDesk provider removal failed' }
+          if (!(Test-Path "$providers\$upstreamId") -or !(Test-Path "$env:SystemRoot\System32\crossdesk_unlock.dll")) {
+            throw 'Uninstall damaged the upstream credential provider'
+          }
 
   windows-session:
     name: Verify Windows user session in the packaged app
     needs: build
-    if: ${{ !inputs.mac_only && github.event_name != 'pull_request' }}
+    if: ${{ !cancelled() && !inputs.mac_only && github.event_name != 'pull_request' && (needs.build.result == 'success' || inputs.verify_run) }}
     uses: ./.github/workflows/mesh-command-test.yml
     with:
-      run_id: ${{ format('{0}', github.run_id) }}
+      run_id: ${{ inputs.verify_run || format('{0}', github.run_id) }}

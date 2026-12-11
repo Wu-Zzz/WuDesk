@@ -11,6 +11,7 @@
 
 #include <array>
 #include <atomic>
+#include <filesystem>
 #include <functional>
 #include <initializer_list>
 #include <map>
@@ -46,15 +47,16 @@ class ConfigCenter {
   static constexpr std::array kVideoEncodeFormats{
       VIDEO_ENCODE_FORMAT::H264, VIDEO_ENCODE_FORMAT::H265, VIDEO_ENCODE_FORMAT::AV1};
   enum class TURN_MODE {
-    DISABLED = 0,
-    AUTO_UDP_TCP = 1,
-    FORCE_UDP = 2,
-    FORCE_TCP = 3
+    DISABLED = MiniRtcTurnDisabled,
+    AUTO_UDP_TCP = MiniRtcTurnAutoUdpTcp,
+    FORCE_UDP = MiniRtcTurnForceUdp,
+    FORCE_TCP = MiniRtcTurnForceTcp,
+    FORCE_UDP_TCP = MiniRtcTurnForceUdpTcp
   };
 
  public:
   enum class LoadMode { RepairFile, ReadOnly };
-  explicit ConfigCenter(const std::string& config_path = "config.ini",
+  explicit ConfigCenter(const std::filesystem::path& config_path = "config.ini",
                         LoadMode mode = LoadMode::RepairFile);
   ~ConfigCenter();
 
@@ -113,8 +115,6 @@ class ConfigCenter {
   int SetMuteLocalAudio(bool enabled);
   bool IsMuteLocalAudio() const { return mute_local_audio_.load(); }
   int SetLockOnDisconnect(bool enabled);
-  int SetKeepAwakeOnAc(bool enabled);
-  bool KeepAwakeOnAc() const { return keep_awake_on_ac_.load(); }
   int SetTrustedDevicesOnly(bool enabled);
   int SetSaveRemotePreviews(bool enabled);
   int SetPauseVideoWhenMinimized(bool enabled);
@@ -207,7 +207,7 @@ class ConfigCenter {
   int CommitIni(bool warn_only = false);
   int StoreValues(std::initializer_list<std::pair<const char*, std::string>> values);
   mutable std::mutex file_path_mutex_;
-  std::string config_path_;
+  std::filesystem::path config_path_;
   struct IniStorage;
   std::unique_ptr<IniStorage> ini_;
   const char* section_ = "Settings";
@@ -245,7 +245,6 @@ class ConfigCenter {
 #endif
   std::atomic<bool> mute_local_audio_{false};
   std::atomic<bool> lock_on_disconnect_{false};
-  std::atomic<bool> keep_awake_on_ac_{true};
   std::atomic<bool> trusted_devices_only_{false};
   std::atomic<bool> save_remote_previews_{true};
   std::atomic<bool> pause_video_when_minimized_{true};

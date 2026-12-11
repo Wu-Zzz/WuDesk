@@ -4,7 +4,7 @@ import XCTest
 final class PeerTests: XCTestCase {
     func testSystemPeerRefresh() throws {
         continueAfterFailure = false
-        let app = XCUIApplication(bundleIdentifier: "io.github.wu-zzz.wudesk")
+        let app = XCUIApplication(url: URL(fileURLWithPath: "/Applications/WuDesk.app"))
         func button(_ title: String) -> XCUIElement {
             let predicate = NSPredicate(format: "title CONTAINS %@ OR label CONTAINS %@", title, title)
             return app.buttons.matching(predicate).firstMatch
@@ -24,7 +24,7 @@ final class PeerTests: XCTestCase {
             XCTAssertTrue(peer.isEnabled, "An offline report must allow a direct retry")
             if phase == "back" { peer.click() } else { refresh.click() }
         }
-        let endpoint = NSPredicate(format: "value == %@", "100.64.1.2")
+        let endpoint = NSPredicate(format: "value == %@", "100.64.1.2:52888")
         XCTAssertTrue(app.textFields.matching(endpoint).firstMatch.waitForExistence(timeout: 8))
     }
 }

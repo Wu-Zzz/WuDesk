@@ -44,6 +44,17 @@ final class RecentConnections {
         }
         catch(org.json.JSONException error){return new JSONArray();}
     }
+    String knownMeshEndpoint(String server, String ip) {
+        JSONArray records = list(server);
+        for (int i = 0; i < records.length(); i++) {
+            JSONObject record = records.optJSONObject(i);
+            if (record == null) continue;
+            String endpoint = record.optString("id");
+            if (endpoint.startsWith(ip + ":") && record.optString("spki").matches("[0-9a-f]{64}"))
+                return endpoint;
+        }
+        return "";
+    }
     boolean remembersPassword(String server,String id){
         JSONObject item = find(list(server), id);
         return item != null && item.optBoolean("remember");
@@ -60,7 +71,7 @@ final class RecentConnections {
         JSONObject item=find(list(server),id);
         // Never use an orphaned secret after an opt-out, eviction or interrupted update.
         if(item==null || !item.optBoolean("remember"))return "";
-        if(!id.contains(":") || (!NativeSession.isDomainEndpoint(id) && !item.has("spki") && !item.has("credentialRef"))) return secrets.get(credential(server,id));
+        if(!id.contains(":")) return secrets.get(credential(server,id));
         if(item.optString("credentialRef").isEmpty())return "";
         String key=fingerprint(server,id);
         String value=secrets.get(boundCredential(server,id,item.getString("credentialRef")));
@@ -138,7 +149,7 @@ final class RecentConnections {
     void save(String server,String id,String name,String platform,boolean remember,String password,String pin)throws Exception{
         if(remember&&password.isEmpty())throw new IllegalArgumentException("Cannot remember an empty password");
         boolean domain=id.contains(":") && NativeSession.isDomainEndpoint(id);
-        if(domain && remember && !pin.matches("[0-9a-f]{64}"))throw new IllegalStateException("Missing peer key");
+        if(id.contains(":") && remember && !pin.matches("[0-9a-f]{64}"))throw new IllegalStateException("Missing peer key");
         boolean bind=domain||(id.contains(":") && pin.matches("[0-9a-f]{64}"));
         if(!bind){if(remember)secrets.put(credential(server,id),password);else secrets.remove(credential(server,id));}
         JSONArray old = list(server);

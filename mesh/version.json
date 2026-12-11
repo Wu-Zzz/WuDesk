@@ -1,11 +1,11 @@
 {
-  "version": "1.7.9-7",
-  "androidVersionCode": 1070907,
-  "releaseName": "WuDesk 1.7.9-7",
+  "version": "1.7.10-1",
+  "androidVersionCode": 1071001,
+  "releaseName": "WuDesk 1.7.10-1",
   "downloads": {
     "android-arm64": {
-      "version": "1.7.9-7"
+      "version": "1.7.10-1"
     }
   },
-  "releaseNotes": "新增自动选路。关联同一台设备的局域网 IP、Tailscale IP 和备用 ID 后，点连接时优先尝试同网地址，再尝试 Tailscale，必要时回退到 ID。网络统计可显示直连和中继状态。\n\n安卓改进首次连接重试、故障提示和复制，拒绝通知后也能进入设备页。桌面端优化 Tailscale 初始化状态、macOS 权限提醒与端口占用提示。统一远控窗口、通知和系统提示中的 WuDesk 名称。"
+  "releaseNotes": "合入 CrossDesk 1.7.10，包含 Windows 采集恢复、服务升级校验和安卓触控修复。移除手动关联地址，普通连接和电源策略沿用原版。改进 Tailscale 登录链接接收和设备状态刷新。Tailscale 设备可使用上次连接成功的端口，首次连接可编辑端口。修复 Windows 锁屏解锁组件的独立安装，旧 IP 记录首次连接需要重新输入密码。"
 }

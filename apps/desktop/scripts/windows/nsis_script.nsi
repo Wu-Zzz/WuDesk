@@ -3,6 +3,9 @@
 !addplugindir /x86-unicode "${__FILEDIR__}"
 !define /ifndef TARGET_ARCH x64
 !define /ifndef APP_BUILD_DIR "..\..\..\..\build\windows\${TARGET_ARCH}\release"
+!ifndef SERVICE_BUILD_ID
+    !error "Package the installer with pkg.ps1 to supply the expected service build."
+!endif
 
 ; Installer initial constants
 !define PRODUCT_NAME "WuDesk"
@@ -12,10 +15,12 @@
 !define PRODUCT_WEB_SITE "https://github.com/Wu-Zzz/WuDesk"
 !define APP_NAME "WuDesk"
 !define UNINSTALL_REG_KEY "WuDesk"
-!define UNLOCK_CLSID "{FBEC31A3-7425-4EB0-9A95-C0F61B79CF3A}"
+!define UNLOCK_CLSID "{673AB18A-EE4E-4951-83BC-F4D9E9D67C1F}"
 !define UNLOCK_PROVIDER "Software\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\${UNLOCK_CLSID}"
 !define UNLOCK_COM "Software\Classes\CLSID\${UNLOCK_CLSID}"
 !define PRODUCT_SERVICE_NAME "WuDeskService"
+!define REPAIR_FILENAME "Repair-WuDesk-Service.cmd"
+!define REPAIR_SHORTCUT "WuDesk 服务修复.lnk"
 
 ; Installer icon path
 !define MUI_ICON "${__FILEDIR__}\..\..\resources\windows\crossdesk.ico"
@@ -55,10 +60,13 @@ UninstPage custom un.DataPage un.LeaveDataPage
 !include "FileFunc.nsh"
 Var UpdateMode
 Var DriverSetupResult
+Var UnattendedBeforeInstall
+Var InstallFailureCode
 Var PurgeCheckbox
 Var PurgeLocalData
 
 Function .onInit
+    StrCpy $InstallFailureCode 1
     ${IfNot} ${AtLeastWin10}
         MessageBox MB_ICONSTOP|MB_OK "WuDesk 需要 Windows 10 或更高版本。" /SD IDOK
         SetErrorLevel 1
@@ -150,6 +158,11 @@ installApp:
         Abort
     ${EndIf}
 !endif
+    ${If} ${RunningX64}
+        SetRegView 64
+    ${EndIf}
+    ReadRegDWORD $UnattendedBeforeInstall HKLM "Software\WuDesk\Unattended" "Enabled"
+    SetRegView 32
     Call StopInstalledService
 
     SetOutPath "$INSTDIR"
@@ -162,6 +175,11 @@ installApp:
     ; Bundle service-side binaries required by the Windows service flow
     File "${APP_BUILD_DIR}\crossdesk_service.exe"
     File "${APP_BUILD_DIR}\crossdesk_session_helper.exe"
+    ; Publish the repair entry before service registration or verification can fail.
+    File "/oname=${REPAIR_FILENAME}" "${REPAIR_SCRIPT}"
+    SetShellVarContext all
+    CreateShortCut "$SMPROGRAMS\${REPAIR_SHORTCUT}" "$INSTDIR\${REPAIR_FILENAME}" "" "$INSTDIR\WuDesk.exe"
+    SetShellVarContext current
     File "${APP_BUILD_DIR}\crossdesk_privacy_cursor_helper.exe"
     File "${APP_BUILD_DIR}\crossdesk_privacy_window.dll"
     ; Require the Slint runtime so an incomplete build cannot be packaged.
@@ -177,7 +195,7 @@ installApp:
 
 !ifdef CROSSDESK_MESH
     File /oname=mesh-cli.exe "..\..\..\..\build\mesh\payload\tailscale.exe"
-!else
+!endif
     ; LogonUI loads this DLL as SYSTEM. Always use the native, protected
     ; system directory even when the user chooses a custom application folder.
     !if "${TARGET_ARCH}" == "x64"
@@ -187,8 +205,8 @@ installApp:
         ${IfNot} ${RunningX64}
     !endif
         SetOutPath "$SYSDIR"
-        File "${APP_BUILD_DIR}\crossdesk_unlock.dll"
-        WriteRegStr HKLM "${UNLOCK_COM}\InprocServer32" "" "$SYSDIR\crossdesk_unlock.dll"
+        File /oname=wudesk_unlock.dll "${APP_BUILD_DIR}\crossdesk_unlock.dll"
+        WriteRegStr HKLM "${UNLOCK_COM}\InprocServer32" "" "$SYSDIR\wudesk_unlock.dll"
         WriteRegStr HKLM "${UNLOCK_COM}\InprocServer32" "ThreadingModel" "Apartment"
         WriteRegStr HKLM "${UNLOCK_PROVIDER}" "" "WuDesk"
         SetOutPath "$INSTDIR"
@@ -198,7 +216,6 @@ installApp:
     !else
         ${EndIf}
     !endif
-!endif
 
 !ifdef CROSSDESK_MESH
     ; Keep driver setup on demand. Headless and microphone setup already
@@ -233,6 +250,7 @@ installApp:
     WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_REG_KEY}" "NoModify" 1
     WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_REG_KEY}" "NoRepair" 1
     WriteRegStr HKCU "Software\${PRODUCT_NAME}" "InstallDir" "$INSTDIR"
+    Call VerifyUnattendedUpgrade
 SectionEnd
 
 Section -AdditionalIcons
@@ -283,7 +301,7 @@ uninstallApp:
         MessageBox MB_ICONSTOP "Could not remove the bundled network service."
         Abort
     ${EndIf}
-!else
+!endif
     ; LogonUI loads this DLL as SYSTEM. Always use the native, protected
     ; system directory even when the user chooses a custom application folder.
     !if "${TARGET_ARCH}" == "x64"
@@ -294,14 +312,13 @@ uninstallApp:
     !endif
         DeleteRegKey HKLM "${UNLOCK_PROVIDER}"
         DeleteRegKey HKLM "${UNLOCK_COM}"
-        Delete /REBOOTOK "$SYSDIR\crossdesk_unlock.dll"
+        Delete /REBOOTOK "$SYSDIR\wudesk_unlock.dll"
     !if "${TARGET_ARCH}" == "x64"
         ${EnableX64FSRedirection}
         SetRegView 32
     !else
         ${EndIf}
     !endif
-!endif
     Call un.UnregisterInstalledService
     ${If} $PurgeLocalData == ${BST_CHECKED}
         ClearErrors
@@ -333,6 +350,9 @@ uninstallApp:
     ; Delete desktop and start menu shortcuts
     Delete "$DESKTOP\${PRODUCT_NAME}.lnk"
     Delete "$SMPROGRAMS\${PRODUCT_NAME}.lnk"
+    SetShellVarContext all
+    Delete "$SMPROGRAMS\${REPAIR_SHORTCUT}"
+    SetShellVarContext current
 
     ; Delete registry uninstall entry
     DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_REG_KEY}"
@@ -408,7 +428,7 @@ Function LaunchApp
 FunctionEnd
 
 Function .onInstFailed
-    SetErrorLevel 1
+    SetErrorLevel $InstallFailureCode
 FunctionEnd
 
 Function StopInstalledService
@@ -416,18 +436,24 @@ Function StopInstalledService
     IfFileExists "$INSTDIR\crossdesk_service.exe" 0 stop_with_sc
 
     DetailPrint "Stopping existing WuDesk service"
+    ClearErrors
     ExecWait '"$INSTDIR\WuDesk.exe" --service-stop' $0
-    ${If} $0 = 0
+    ${IfNot} ${Errors}
+    ${AndIf} $0 = 0
         Return
     ${EndIf}
 
 stop_with_sc:
     DetailPrint "Stopping existing WuDesk service via Service Control Manager"
+    ClearErrors
     ExecWait '"$SYSDIR\sc.exe" stop ${PRODUCT_SERVICE_NAME}' $0
+    ${If} ${Errors}
+        StrCpy $0 -1
+    ${EndIf}
     ${If} $0 != 0
     ${AndIf} $0 != 1060
     ${AndIf} $0 != 1062
-        MessageBox MB_ICONSTOP|MB_OK "Failed to stop the existing WuDesk service. The installation will be aborted."
+        MessageBox MB_ICONSTOP|MB_OK "Failed to stop the existing WuDesk service. The installation will be aborted." /SD IDOK
         Abort
     ${EndIf}
     Sleep 1500
@@ -439,32 +465,55 @@ Function RegisterInstalledService
     IfFileExists "$INSTDIR\crossdesk_session_helper.exe" 0 missing_service_binary
 
     DetailPrint "Registering WuDesk service"
+    ClearErrors
     ExecWait '"$INSTDIR\WuDesk.exe" --service-install' $0
-    ${If} $0 != 0
-        MessageBox MB_ICONSTOP|MB_OK "Failed to register the WuDesk service. The installation will be aborted."
+    ${If} ${Errors}
+    ${OrIf} $0 != 0
+        DetailPrint "Failed to register the WuDesk service."
+        ${If} $UnattendedBeforeInstall = 1
+            Call FailUnattendedUpgrade
+        ${EndIf}
+        MessageBox MB_ICONSTOP|MB_OK "Failed to register the WuDesk service. The installation will be aborted." /SD IDOK
         Abort
     ${EndIf}
 
-    ; Preserve an existing unattended opt-in and resume it after upgrades.
-    ; A fresh install still registers the ordinary on-demand lock-screen service.
+    DetailPrint "WuDesk service registered"
+    Return
+
+missing_service_binary:
+    MessageBox MB_ICONSTOP|MB_OK "WuDesk service files are missing from the installer package. The installation will be aborted." /SD IDOK
+    Abort
+FunctionEnd
+
+Function FailUnattendedUpgrade
+    DetailPrint "服务升级未完成。请从开始菜单打开“WuDesk 服务修复”，或双击 $INSTDIR\${REPAIR_FILENAME}。"
+    MessageBox MB_ICONSTOP|MB_OK "服务升级未完成。请从开始菜单打开“WuDesk 服务修复”，并允许管理员授权。也可以双击以下文件：$\r$\n$INSTDIR\${REPAIR_FILENAME}" /SD IDOK
+    StrCpy $InstallFailureCode 42
+    SetErrorLevel 42
+    Abort
+FunctionEnd
+
+Function VerifyUnattendedUpgrade
+    ; Migration can enable a legacy installation. An existing opt-in must also
+    ; be verified if the migration unexpectedly lost that preference.
     ${If} ${RunningX64}
         SetRegView 64
     ${EndIf}
     ReadRegDWORD $1 HKLM "Software\WuDesk\Unattended" "Enabled"
     SetRegView 32
     ${If} $1 = 1
+    ${OrIf} $UnattendedBeforeInstall = 1
+        ClearErrors
         ExecWait '"$INSTDIR\WuDesk.exe" --service-start' $0
-        ${If} $0 != 0
-            MessageBox MB_ICONEXCLAMATION|MB_OK "Could not restart the unattended host. Run WuDesk.exe --service-start from an administrator terminal."
+        ${IfNot} ${Errors}
+        ${AndIf} $0 = 0
+            nsExec::ExecToLog '"$INSTDIR\crossdesk_service.exe" --verify-upgrade "${SERVICE_BUILD_ID}"'
+            Pop $0
+            StrCmp $0 "0" verified_upgrade
         ${EndIf}
+        Call FailUnattendedUpgrade
     ${EndIf}
-    DetailPrint "WuDesk service registered"
-
-    Return
-
-missing_service_binary:
-    MessageBox MB_ICONSTOP|MB_OK "WuDesk service files are missing from the installer package. The installation will be aborted."
-    Abort
+verified_upgrade:
 FunctionEnd
 
 Function un.UnregisterInstalledService

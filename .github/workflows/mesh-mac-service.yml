@@ -23,5 +23,6 @@ jobs:
           echo "156494171a759f62b2ca91adf110c4043739b09c7ba3064858318a85d79fc67c  $RUNNER_TEMP/app.pkg" | shasum -a 256 -c -
           sudo installer -pkg "$RUNNER_TEMP/app.pkg" -target /
           sudo install -o root -g wheel -m 644 mesh/packaging/mac-launch.plist /Library/LaunchDaemons/local.crossdesk.mesh.plist
+          sudo install -o root -g wheel -m 755 mesh/packaging/mac-network-service /Library/PrivilegedHelperTools/CrossDeskMesh/
           sudo sh mesh/packaging/mac-postinstall
           python3 mesh/tests/mac_login_url.py

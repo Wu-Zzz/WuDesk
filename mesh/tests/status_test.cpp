@@ -19,6 +19,8 @@ int main() {
     assert(login_output_url(first.substr(0, first.size()-2)).empty());
     assert(login_output_url(first + "{\"BackendState\":\"Running\"}\n") == "https://login.tailscale.com/a/example");
     assert(login_output_url("{\"AuthURL\":\"https://example.com\"}\n").empty());
+    assert(login_output_url("{\"BackendState\":\"Starting\"}\n" + first) == "https://login.tailscale.com/a/example");
+    assert(login_output_url("{\"AuthURL\":null}\n" + first.substr(0, first.size()-2)).empty());
     assert(login_output_url("warning: client version differs\r\n" + first) == "https://login.tailscale.com/a/example");
     assert(parse("warning: client version differs\n{\"BackendState\":\"Stopped\"}\r\n").state == "Stopped");
     for (const auto state : {"Starting", "NoState"}) {

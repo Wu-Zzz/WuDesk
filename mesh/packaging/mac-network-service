@@ -1,0 +1,42 @@
+#!/bin/sh
+# Supervise only our bundled process. launchd owns the process group.
+set -eu
+bin=/Library/PrivilegedHelperTools/CrossDeskMesh
+official=/Applications/Tailscale.app/Contents/MacOS/Tailscale
+pid=
+operator_set=false
+stop_node() {
+    if [ -n "$pid" ]; then
+        kill "$pid" 2>/dev/null || :
+        wait "$pid" 2>/dev/null || :
+        pid=
+    fi
+}
+trap 'stop_node; exit 0' TERM INT
+while :; do
+    if [ -f "$official" ] && [ -x "$official" ]; then
+        stop_node
+        operator_set=false
+    else
+        if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
+            if [ -n "$pid" ]; then wait "$pid" || :; fi
+            "$bin/tailscaled" "$@" &
+            pid=$!
+            operator_set=false
+        fi
+        if [ "$operator_set" = false ]; then
+            user=$(stat -f '%Su' /dev/console)
+            case "$user" in
+                root|loginwindow|_mbsetupuser|'') ;;
+                *) if "$bin/tailscale" --socket=/var/run/crossdesk-mesh.sock set --operator="$user"; then
+                       operator_set=true
+                   else
+                       sleep 2
+                       continue
+                   fi ;;
+            esac
+        fi
+    fi
+    sleep 15 &
+    wait $! || :
+done
