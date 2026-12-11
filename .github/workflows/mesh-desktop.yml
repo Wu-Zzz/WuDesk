@@ -151,8 +151,8 @@ jobs:
         shell: pwsh
         run: |
           $up = Join-Path $env:RUNNER_TEMP 'official.exe'
-          curl.exe -fsSL --retry 3 -o $up 'https://github.com/kunkundi/crossdesk/releases/download/v1.7.8-1-20261201/crossdesk-win-x64-v1.7.8-1-20261201.exe'
-          if ((Get-FileHash $up).Hash -ne '6e3961ec08285e50a514906102b2ab2d2e43547aafece85001b2f2a43a78f643') { throw 'Official installer checksum mismatch' }
+          curl.exe -fsSL --retry 3 -o $up 'https://github.com/kunkundi/crossdesk/releases/download/v1.7.10-20261211/crossdesk-win-x64-v1.7.10-20261211.exe'
+          if ((Get-FileHash $up).Hash -ne 'e9dd3cb3eab4d331b1c812e05dcb9f0a676aaa232dfd4e813eecc8f385120363') { throw 'Official installer checksum mismatch' }
           if ((Start-Process $up '/S' -Wait -PassThru).ExitCode) { throw 'Official installation failed' }
           $official = (Get-CimInstance Win32_Service -Filter "Name='CrossDeskService'").PathName
           if (!$official) { throw 'Original service missing' }
@@ -173,7 +173,23 @@ jobs:
           }
           if (!$st -or $st.BackendState -notin @('Stopped','NeedsLogin','Running')) { throw "Network service unavailable" }
           Write-Host "Network state: $($st.BackendState)"
-          if (!(Test-Path "$app\WuDesk.exe")) { throw "CrossDesk executable missing" }
+          if (!(Test-Path "$app\WuDesk.exe")) { throw "WuDesk executable missing" }
+          $providers = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers'
+          $upstreamId = '{FBEC31A3-7425-4EB0-9A95-C0F61B79CF3A}'
+          $wuId = '{673AB18A-EE4E-4951-83BC-F4D9E9D67C1F}'
+          foreach ($id in $upstreamId, $wuId) {
+            if (!(Test-Path "$providers\$id")) { throw "Missing credential provider $id" }
+            $server = (Get-Item "HKLM:\SOFTWARE\Classes\CLSID\$id\InprocServer32").GetValue('')
+            $dll = if ($id -eq $wuId) { 'wudesk_unlock.dll' } else { 'crossdesk_unlock.dll' }
+            if ($server -ine "$env:SystemRoot\System32\$dll" -or !(Test-Path $server)) {
+              throw "Incorrect credential provider registration for $dll"
+            }
+          }
+          $remove = Start-Process "$app\uninstall.exe" -ArgumentList "/S _?=$app" -Wait -PassThru
+          if ($remove.ExitCode -notin @(0,3010) -or (Test-Path "$providers\$wuId")) { throw 'WuDesk provider removal failed' }
+          if (!(Test-Path "$providers\$upstreamId") -or !(Test-Path "$env:SystemRoot\System32\crossdesk_unlock.dll")) {
+            throw 'Uninstall damaged the upstream credential provider'
+          }
 
   windows-session:
     name: Verify Windows user session in the packaged app
