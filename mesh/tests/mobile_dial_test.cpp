@@ -17,8 +17,10 @@ int main() {
   s.auth_request = "already-sent";
   assert(!RetryMobileDial(s,"Timeout"));
   s.auth_request.clear();
-  s.target.address = "192.168.0.3";
-  assert(!RetryMobileDial(s,"Timeout"));
+  for (const auto address : {"192.168.0.3","100.63.255.255","100.128.0.1","example.org"}) {
+    s.target.address = address;
+    assert(!RetryMobileDial(s,"Timeout"));
+  }
   s.target.address = "100.67.100.19";
   s.phase = Session::AwaitAuthResult;
   assert(!RetryMobileDial(s,"Timeout"));

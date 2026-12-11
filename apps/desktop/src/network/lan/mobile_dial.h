@@ -1,6 +1,6 @@
 #pragma once
 #include "lan_session_manager.h"
-#include "lan_routes.h"
+#include "overlay_ipv4.h"
 
 namespace crossdesk::lan {
 // An Android VPN can still be bringing up the route on the first socket.
@@ -10,7 +10,7 @@ inline bool RetryMobileDial(const Session& s, const std::string& reason) {
          !s.dial_retried && s.auth_request.empty() && !s.password.empty() &&
          (reason == "Timeout" || reason == "ConnectionTimeout" ||
           reason == "ConnectionFailed" || reason.rfind("ConnectionFailed: ", 0) == 0) &&
-         routes::Classify(s.target.address) == routes::Kind::Tail;
+         mesh::overlay_ipv4(s.target.address);
 }
 
 // Only emit our own constants. Transport errors and peer messages may contain

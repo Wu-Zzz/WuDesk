@@ -26,7 +26,6 @@
 #include <mobile_id_proxy.h>
 #include <mobile_cursor_presentation.h>
 #include "mobile_direct_connection.h"
-#include "lan_routes.h"
 #include "../../../libs/controller/include/mobile_device_trust.h"
 #include "file_transfer_session.h"
 #include "latest_frame_worker.h"
@@ -555,32 +554,6 @@ extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(normalizeProxy)(JNIEnv* env, jcl
   const auto normalize = full ? MiniRtcNormalizeNetworkProxy : MiniRtcNormalizeSignalingProxy;
   if (normalize(value.data(), value.size(), url, sizeof(url)) != 0) return nullptr;
   return env->NewStringUTF(url);
-}
-extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(routeProfile)(
-    JNIEnv* env, jclass, jstring book, jstring target, jstring history) {
-  try {
-    auto pins = json::parse(String(env,history)).get<routes::Pins>();
-    auto p = routes::Find(String(env,book),String(env,target),pins);
-    return env->NewStringUTF(json{{"local",p.local},{"tail",p.tail},{"id",p.id}}.dump().c_str());
-  } catch (...) { return nullptr; }
-}
-extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(editRoutes)(
-    JNIEnv* env, jclass, jstring book, jstring target, jstring local, jstring tail, jstring id, jboolean remove) {
-  try {
-    const auto next = routes::Edit(String(env,book),String(env,target),
-        {String(env,local),String(env,tail),String(env,id)}, remove);
-    return env->NewStringUTF(next.c_str());
-  } catch (...) { return nullptr; }
-}
-extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(selectRoute)(
-    JNIEnv* env, jclass, jstring book, jstring target, jstring history, jboolean id_available) {
-  try {
-    auto pins = json::parse(String(env,history)).get<routes::Pins>();
-    auto p = routes::Find(String(env,book),String(env,target),pins);
-    if (!p.multiple()) return nullptr;
-    auto c = routes::Select(p,pins,id_available,id_available);
-    return env->NewStringUTF(json{{"target",c.target},{"ms",c.milliseconds},{"pin",c.pin},{"alternateId",c.alternate_id}}.dump().c_str());
-  } catch (...) { return nullptr; }
 }
 extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(directEndpoint)(JNIEnv* env, jclass, jstring input) {
   auto endpoint = mobile_controller::DirectConnection::Endpoint(String(env, input));

@@ -179,9 +179,7 @@ private:
   void StartPortableWindowsServiceInstall();
   void JoinPortableWindowsServiceInstallThread();
 #endif
-  void ConnectFromUi(const std::string &remote_id, bool automatic = true);
-  void RouteConnection(const std::string &input, bool by_id, bool automatic = true);
-  void PollRoute();
+  void ConnectFromUi(const std::string &remote_id);
   void DisconnectSession(const std::string &remote_id);
   void CloseDisconnectedSessions();
   void ResetPointerMotion();

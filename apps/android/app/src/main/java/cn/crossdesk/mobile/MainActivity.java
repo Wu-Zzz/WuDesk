@@ -176,7 +176,6 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     // decor-fitting call below is restricted to Android 11–14.
     @SuppressWarnings("deprecation")
     private void installRoot(String nextPage,boolean dark){
-        if(routeRequest!=null)setRouteRequest(null);
         PageHost.Motion motion=PageHost.Motion.NONE;
         if(canvas!=null&&foreground&&!page.equals(nextPage)){
             if(nextPage.equals("session"))motion=PageHost.Motion.SESSION_IN;
@@ -306,7 +305,6 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         title.addView(text(L10n.tr("远程桌面"),20,true),new LinearLayout.LayoutParams(0,-2,1));
         if ("io.github.wuzzz.crossdeskmesh".equals(getPackageName())) {
             TextView mesh=ui.action("Tailscale",BLUE,()->{
-                if(routeRequest!=null)setRouteRequest(null);
                 hideKeyboard();
                 startActivity(new Intent().setClassName(this,"com.tailscale.ipn.MainActivity"));
             });
@@ -324,20 +322,11 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         remote.setOnFocusChangeListener((view,focused)->{GradientDrawable shape=ui.background(BACKGROUND,12);shape.setStroke(dp(focused?2:1),focused?BLUE:LINE);remote.setBackground(shape);});
         remote.setText(formatId(preferences.getString("lastRemote","")));
         entry.addView(remote,new LinearLayout.LayoutParams(0,-1,1));
-        TextView connect=ui.primary(L10n.tr("连接"),()->{
-            if(routeRequest!=null)setRouteRequest(null);
-            else promptConnection(id());
-        });
-        connectButton=connect;
-        connect.setContentDescription(L10n.tr("连接"));LinearLayout.LayoutParams buttonParams=ui.size(96,54);buttonParams.leftMargin=dp(10);entry.addView(connect,buttonParams);
+        TextView connect=ui.primary(L10n.tr("连接"),()->promptConnection(id()));connect.setContentDescription(L10n.tr("连接"));LinearLayout.LayoutParams buttonParams=ui.size(96,54);buttonParams.leftMargin=dp(10);entry.addView(connect,buttonParams);
         Runnable update=()->{connect.setEnabled(!id().isEmpty());connect.setAlpha(id().isEmpty()?.45f:1);};update.run();
         remote.addTextChangedListener(new TextWatcher(){boolean editing;public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){update.run();}public void afterTextChanged(Editable value){if(editing)return;String formatted=formatId(value.toString());if(!formatted.equals(value.toString())){editing=true;int cursor=remote.getSelectionStart(),digits=value.subSequence(0,Math.max(0,cursor)).toString().replaceAll("[^0-9]","").length();remote.setText(formatted);remote.setSelection(Math.min(formatted.length(),digits+Math.max(0,digits-1)/3));editing=false;}}});
         LinearLayout recent=column();recent.setPadding(dp(16),dp(16),dp(16),dp(16));ui.card(recent,18);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,0,1);p.topMargin=dp(20);content.addView(recent,p);
-        if ("io.github.wuzzz.crossdeskmesh".equals(getPackageName())) {
-            TextView routing=ui.action(L10n.isChinese()?"备用地址":"Alternate addresses",BLUE,this::editRoutes);
-            connection.addView(routing,ui.size(-1,42));
-        }
-        JSONArray records=history.list(serverKey());watchRoutes(android.os.SystemClock.elapsedRealtime());LinearLayout heading=row();heading.addView(text(L10n.tr("最近连接"),20,true),new LinearLayout.LayoutParams(0,-2,1));
+        JSONArray records=history.list(serverKey());recentPresence.watch(records,android.os.SystemClock.elapsedRealtime());LinearLayout heading=row();heading.addView(text(L10n.tr("最近连接"),20,true),new LinearLayout.LayoutParams(0,-2,1));
         if(!serverKey().equals(recentFilterServer)){recentFilter=null;recentFilterServer=serverKey();}
         if(records.length()>0){
             recentCount=text("",12,false);recentCount.setTextColor(SECONDARY);heading.addView(recentCount);
@@ -554,153 +543,23 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         });
         updateUngrouped.run();
     }
-    private AlertDialog routeEditor;
-    private TextView connectButton;
-    private Object routeRequest;
-
-    // Each probe owns a token. Cancellation or navigation invalidates the
-    // result, even if an earlier socket finishes during the next request.
-    private void setRouteRequest(Object request) {
-        routeRequest=request;
-        if(connectButton==null)return;
-        boolean busy=request!=null;
-        String label=L10n.tr(busy?"取消":"连接");
-        connectButton.setText(label);
-        connectButton.setContentDescription(label);
-        remote.setEnabled(!busy);
-    }
-    private String retryTarget="", retryPin="", retryScope="";
-    private String routeBookKey(){return "routes:"+serverKey();}
-    private void watchRoutes(long now){
-        JSONArray watched=history.list(serverKey());
-        if("io.github.wuzzz.crossdeskmesh".equals(getPackageName())){
-            try{
-                JSONArray profiles=new JSONArray(preferences.getString(routeBookKey(),"[]"));
-                for(int i=0;i<profiles.length();i++){
-                    String id=profiles.getJSONObject(i).optString("id");
-                    if(id.matches("[0-9]{9}"))watched.put(new JSONObject().put("id",id));
-                }
-            }catch(org.json.JSONException ignored){}
-        }
-        recentPresence.watch(watched,now);
-    }
-    private String pins(){
-        JSONObject pins=new JSONObject();
-        JSONArray rows=history.list(serverKey());
-        for(int i=0;i<rows.length();i++){
-            JSONObject row=rows.optJSONObject(i);
-            if(row==null||!row.optString("spki").matches("[0-9a-f]{64}"))continue;
-            try{pins.put(row.getString("id"),row.getString("spki"));}catch(org.json.JSONException ignored){}
-        }
-        return pins.toString();
-    }
-    private void editRoutes(){
-        if(session!=null||routeEditor!=null||routeRequest!=null)return;
-        final String key=routeBookKey(),book=preferences.getString(key,""),original=id();
-        JSONObject profile;
-        try{profile=new JSONObject(NativeSession.routeProfile(book,original,"{}"));}
-        catch(Exception e){toast("请核对设备地址");return;}
-        LinearLayout body=column();
-        body.setPadding(dp(20),dp(10),dp(20),dp(12));
-        body.addView(text("选填。点「连接」时自动选择，优先局域网，再试 Tailscale，必要时尝试备用 ID。各地址独立验证密码。",14,false));
-        EditText[] fields=new EditText[3];
-        String[] labels={"Tailscale IP","局域网 IP（可选）","备用设备 ID（可选）"};
-        String[] keys={"tail","local","id"};
-        for(int i=0;i<3;i++){
-            ui.gap(body,12);body.addView(text(labels[i],13,true));
-            fields[i]=field(i==2?"9 位数字":"可指定端口",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-            fields[i].setSingleLine(true);fields[i].setText(profile.optString(keys[i]));
-            body.addView(fields[i],ui.size(-1,48));
-        }
-        ScrollView scroll=new ScrollView(this);scroll.addView(body);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(L10n.isChinese()?"备用地址":"Alternate addresses").setView(scroll)
-            .setPositiveButton("保存",null).setNegativeButton("取消",null)
-            .setNeutralButton("解除关联",null).create();
-        body.addView(ui.action("仅连当前地址",BLUE,()->{dialog.dismiss();promptConnection(original,false);}),ui.size(-1,44));
-        routeEditor=dialog;dialog.setOnDismissListener(d->routeEditor=null);dialog.show();
-        for(int button:new int[]{AlertDialog.BUTTON_POSITIVE,AlertDialog.BUTTON_NEUTRAL}){
-            dialog.getButton(button).setOnClickListener(v->{
-                boolean remove=button==AlertDialog.BUTTON_NEUTRAL;
-                String tail=fields[0].getText().toString().trim();
-                String next=NativeSession.editRoutes(book,original,fields[1].getText().toString().trim(),tail,
-                        fields[2].getText().toString().trim().replace(" ",""),remove);
-                if(next==null||!key.equals(routeBookKey())){toast("请核对 IP、端口和 ID，同一地址不能重复关联");return;}
-                preferences.edit().putString(key,next).apply();
-                watchRoutes(android.os.SystemClock.elapsedRealtime());
-                if(!remove)remote.setText(NativeSession.directEndpoint(tail));
-                dialog.dismiss();
-            });
-        }
-    }
-    private void route(String target,boolean automatic){
-        retryTarget=retryPin=retryScope="";
-        if(!automatic||!"io.github.wuzzz.crossdeskmesh".equals(getPackageName())){connectOrPrompt(target,"");return;}
-        String scope=routeBookKey(),book=preferences.getString(scope,""),historyPins=pins();
-        String fallback;
-        try{
-            JSONObject p=new JSONObject(NativeSession.routeProfile(book,target,historyPins));
-            fallback=p.optString("id");
-            if(p.optString("tail").isEmpty()||(p.optString("local").isEmpty()&&fallback.isEmpty())){
-                connectOrPrompt(target,"");return;
-            }
-        }catch(Exception ignored){connectOrPrompt(target,"");return;}
-        boolean available=signalState==1&&!fallback.isEmpty()&&!recentPresence.knownOffline(fallback,android.os.SystemClock.elapsedRealtime());
-        Object request=new Object();
-        setRouteRequest(request);
-        new Thread(()->{
-            String result=NativeSession.selectRoute(book,target,historyPins,available);
-            boolean relay=false;
-            try {
-                JSONObject candidate=new JSONObject(result);
-                if (!candidate.optString("alternateId").isEmpty() && getApplicationContext() instanceof MeshStatus provider)
-                    relay=!MeshStatus.lookup(provider,candidate.getString("target").split(":",2)[0],true).isEmpty();
-            } catch (Exception unavailable) { /* Use the verified IP path. */ }
-            final boolean useAlternate=relay;
-            runOnUiThread(()->{
-                if(routeRequest!=request)return;
-                setRouteRequest(null);
-                if(!foreground||session!=null||isFinishing()||isDestroyed()||!scope.equals(routeBookKey()))return;
-                try{
-                    JSONObject c=new JSONObject(result);
-                    if(useAlternate && signalState==1 && recentPresence.isOnline(fallback,android.os.SystemClock.elapsedRealtime())){
-                        retryTarget=c.getString("target");
-                        retryPin=c.getString("pin");
-                        retryScope=scope;
-                        connectOrPrompt(c.getString("alternateId"),"");
-                        return;
-                    }
-                    String chosen=c.getString("target");
-                    if(chosen.isEmpty()){toast("未找到可用地址，请检查设备或在「备用地址」中手动连接。");return;}
-                    connectOrPrompt(chosen,c.optString("pin"));
-                }catch(Exception error){toast("连接路径检测失败");}
-            });
-        },"WuDesk route").start();
-    }
     private static String routeName(String endpoint){
         if(!endpoint.contains(":"))return "ID";
         if(endpoint.matches("100[.](6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])[.].*"))return "Tailscale";
         if(endpoint.matches("(10[.]|192[.]168[.]|172[.](1[6-9]|2[0-9]|3[01])[.]).*"))return "局域网 IP";
         return "IP";
     }
-    private void promptConnection(String id){promptConnection(id,true);}
-    private void promptConnection(String id,boolean automatic){
-        if(routeRequest!=null)return;
+    private void promptConnection(String id){
         if (session != null || (passwordDialog != null && passwordDialog.isShowing()) ||
                 (privacyDialog != null && privacyDialog.isShowing())) return;
         hideKeyboard();
         final String target = id.matches("[0-9]{9}") ? id : NativeSession.directEndpoint(id);
         if (target.isEmpty()) { remote.setError(L10n.tr("请输入设备 ID、IP 或域名")); remote.requestFocus(); return; }
         if (!target.equals(id())) remote.setText(formatId(target));
-        if(!preferences.getBoolean("networkConsent",false)){consent(()->route(target,automatic));return;}route(target,automatic);
+        if(!preferences.getBoolean("networkConsent",false)){consent(()->connectOrPrompt(target));return;}connectOrPrompt(target);
     }
-    private void connectOrPrompt(String id,String probePin){
+    private void connectOrPrompt(String id){
         expectedHostKey=history.fingerprint(serverKey(),id);
-        if(!probePin.isEmpty()){
-            if(expectedHostKey.isEmpty()){
-                expectedHostKey=probePin;passwordSheet(id,"",history.remembersPassword(serverKey(),id));return;
-            }
-            if(!probePin.equals(expectedHostKey)){toast("设备身份已变化，请手动核对");return;}
-        }
         String stored;
         try{stored=history.password(serverKey(),id);}catch(Exception error){passwordSheet(id,L10n.tr("已保存密码无法读取，请重新输入"),true);return;}
         if(!stored.isEmpty()){rememberPassword=true;begin(id,stored,true);return;}
@@ -842,7 +701,6 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     }
     private void confirmDisconnect(){disconnectDialog=new AlertDialog.Builder(this).setTitle(L10n.tr("断开远程连接？")).setMessage(L10n.tr("断开后将返回首页")).setNegativeButton(L10n.tr("取消"),null).setPositiveButton(L10n.tr("断开连接"),(d,w)->end("")).show();}
     private void end(String reason){
-        retryTarget=retryPin=retryScope="";
         releaseKeys();
         dismissPrivacyUnlockDialog();
         if(backgroundSession!=null){BackgroundSession retained=backgroundSession;backgroundSession=null;retained.detach(this);retained.finish(reason);}
@@ -1419,7 +1277,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     @Override public void signaling(int state,String deviceId){
         signalState=state;localIdentity=deviceId;signalError="";renderSignaling();
         if(state==1&&session!=null&&!ready)session.connectAs(deviceId);
-        long now=android.os.SystemClock.elapsedRealtime();watchRoutes(now);
+        long now=android.os.SystemClock.elapsedRealtime();recentPresence.watch(history.list(serverKey()),now);
         recentPresence.setConnected(foreground&&preferences.getBoolean("networkConsent",false)&&state==1&&!deviceId.isEmpty(),now);
         mainHandler.removeCallbacks(presenceTick);if(recentPresence.isConnected())mainHandler.postDelayed(presenceTick,1000);
     }
@@ -1433,14 +1291,6 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if(!canUsePictureInPicture())prepareBackgroundSession(true);
         if(videoSettings.supported&&videoSettings.requestId==0)updateVideoSettings(videoSettings.selection, 0);
         if(foreground&&preferences.getBoolean("networkConsent",false))remoteVersionCheck.connected();
-    }
-    @Override public void idUnavailable(String reason){
-        if(session==null||ready||!foreground||retryTarget.isEmpty()||!routeBookKey().equals(retryScope)){
-            ended(reason);return;
-        }
-        String target=retryTarget, pin=retryPin;
-        end("");
-        connectOrPrompt(target,pin);
     }
     @Override public void ended(String reason){
         if(session!=null)end(reason);
@@ -1694,7 +1544,6 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private void releaseKeys() { physicalKeyboard.releaseAll(); }
     private void navigateBack(){if(backAction==null)return;navigatingBack=true;try{backAction.run();}finally{navigatingBack=false;}}
     private void back() {
-        if(routeRequest!=null){setRouteRequest(null);return;}
         if (session != null && ready) {
             if (controls != null) controls.dismissPanelOnBack();
             return;
@@ -1871,10 +1720,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         ensureSignaling();
         showConnectionMessage();
     }
-    @Override protected void onStop(){
-        if(routeRequest!=null)setRouteRequest(null);
-        if(routeEditor!=null){routeEditor.dismiss();routeEditor=null;}
-        if(session!=null)session.stopMicrophone();dismissPrivacyUnlockDialog();if(controls!=null)controls.closeKeyboard();foreground=false;appUpdates.setEnabled(false);if(privacyDialog!=null)privacyDialog.dismiss();pageHost.finish();
+    @Override protected void onStop(){if(session!=null)session.stopMicrophone();dismissPrivacyUnlockDialog();if(controls!=null)controls.closeKeyboard();foreground=false;appUpdates.setEnabled(false);if(privacyDialog!=null)privacyDialog.dismiss();pageHost.finish();
         markSignalingBackgrounded();
         if(connectionDialog!=null)connectionDialog.dismiss();
         // Closing native PiP is an explicit end, not a request for invisible

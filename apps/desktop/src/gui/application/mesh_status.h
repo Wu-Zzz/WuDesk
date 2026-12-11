@@ -1,7 +1,6 @@
 #pragma once
 #include <algorithm>
-#include <array>
-#include <charconv>
+#include "../../network/lan/overlay_ipv4.h"
 #include <ctime>
 #include <iomanip>
 #include <string>
@@ -17,10 +16,9 @@ struct Peer {
     bool recent = false;
     bool known = true;
     std::string path;
-    bool relayed = false;
     bool operator==(const Peer& other) const {
         return name == other.name && ip == other.ip && online == other.online &&
-               recent == other.recent && known == other.known && path == other.path && relayed == other.relayed;
+               recent == other.recent && known == other.known && path == other.path;
     }
 };
 struct Status {
@@ -39,20 +37,6 @@ struct Status {
               (!have_node_key && !control_unreachable && delayed)));
     }
 };
-inline bool overlay_ipv4(std::string_view ip) {
-    std::array<int, 4> bytes{};
-    for (size_t i = 0; i < bytes.size(); ++i) {
-        auto end = ip.find('.');
-        if ((end == ip.npos) != (i == 3)) return false;
-        auto part = ip.substr(0, end);
-        if (part.empty() || part.size() > 3 || (part.size() > 1 && part.front() == '0')) return false;
-        auto parsed = std::from_chars(part.data(), part.data() + part.size(), bytes[i]);
-        if (parsed.ec != std::errc{} || parsed.ptr != part.data() + part.size() ||
-            bytes[i] < 0 || bytes[i] > 255) return false;
-        if (i < 3) ip.remove_prefix(end + 1);
-    }
-    return bytes[0] == 100 && bytes[1] >= 64 && bytes[1] < 128;
-}
 inline bool login_url(std::string_view url) {
     constexpr std::string_view origin = "https://login.tailscale.com/";
     return url.substr(0, origin.size()) == origin &&
@@ -158,7 +142,6 @@ inline Status parse(const std::string& bytes, std::time_t now = std::time(nullpt
                 recent_handshake(p["LastHandshake"].get_ref<const std::string&>(), now);
             std::string path;
             // Relay alone is the home region, even for idle or direct peers.
-            bool relayed = false;
             if (p.contains("Active") && p["Active"] == true) {
                 auto present = [&](const char* key) {
                     return p.contains(key) && p[key].is_string() && p[key] != "";
@@ -166,9 +149,8 @@ inline Status parse(const std::string& bytes, std::time_t now = std::time(nullpt
                 if (present("CurAddr")) path = "直连";
                 else if (present("PeerRelay")) path = "节点中继";
                 else if (present("Relay")) path = "中继 " + p["Relay"].get<std::string>();
-                relayed = !present("CurAddr") && (present("PeerRelay") || present("Relay"));
             }
-            out.peers.push_back({name.empty() ? ip : name, ip, online, recent, known, path, relayed});
+            out.peers.push_back({name.empty() ? ip : name, ip, online, recent, known, path});
             break;
         }
     }

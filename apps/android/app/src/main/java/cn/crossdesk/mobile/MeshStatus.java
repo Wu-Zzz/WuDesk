@@ -10,9 +10,6 @@ public interface MeshStatus {
     byte[] meshStatus();
 
     static String lookup(MeshStatus provider, String ip) {
-        return lookup(provider,ip,false);
-    }
-    static String lookup(MeshStatus provider, String ip, boolean relayOnly) {
         try {
             byte[] bytes = provider.meshStatus();
             if (bytes == null) return "";
@@ -26,7 +23,7 @@ public interface MeshStatus {
                 if (addresses == null) continue;
                 for (int i = 0; i < addresses.length(); i++) {
                     if (!ip.equals(addresses.optString(i))) continue;
-                    if (!peer.optString("CurAddr","").isEmpty()) return relayOnly ? "" : " · 直连";
+                    if (!peer.optString("CurAddr","").isEmpty()) return " · 直连";
                     if (!peer.optString("PeerRelay","").isEmpty()) return " · 节点中继";
                     String relay = peer.optString("Relay","");
                     if (!relay.isEmpty()) return " · 中继 " + relay;
