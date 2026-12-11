@@ -160,7 +160,10 @@ jobs:
           $up = Join-Path $env:RUNNER_TEMP 'official.exe'
           curl.exe -fsSL --retry 3 -o $up 'https://github.com/kunkundi/crossdesk/releases/download/v1.7.10-20261211/crossdesk-win-x64-v1.7.10-20261211.exe'
           if ((Get-FileHash $up).Hash -ne 'e9dd3cb3eab4d331b1c812e05dcb9f0a676aaa232dfd4e813eecc8f385120363') { throw 'Official installer checksum mismatch' }
-          if ((Start-Process $up '/S' -Wait -PassThru).ExitCode) { throw 'Official installation failed' }
+          # The upstream silent updater reports application installation separately
+          # from optional audio/display driver preparation on a headless runner.
+          $base = Start-Process $up '/S /CROSSDESK_UPDATE' -Wait -PassThru
+          if ($base.ExitCode -notin @(0,3010)) { throw "Official installation failed ($($base.ExitCode))" }
           $official = (Get-CimInstance Win32_Service -Filter "Name='CrossDeskService'").PathName
           if (!$official) { throw 'Original service missing' }
           $pkg = Resolve-Path bundle/WuDesk-Windows-x64.exe
