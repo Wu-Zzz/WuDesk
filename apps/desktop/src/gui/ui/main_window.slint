@@ -471,7 +471,7 @@ component PasswordInput inherits FlatSurface {
 import { MeshPanel, MeshPeer } from "mesh_panel.slint";
 export component MainWindow inherits Window {
     in property <bool> mesh-available;
-    in property <bool> mesh-system;
+    in property <string> mesh-source;
     in-out property <bool> mesh-panel-open;
     in property <string> mesh-status: "正在读取 Tailscale 状态…";
     in property <bool> mesh-can-login;
@@ -4713,7 +4713,7 @@ export component MainWindow inherits Window {
 
     if root.mesh-panel-open: MeshPanel {
         width: parent.width; height: parent.height;
-        system-client: root.mesh-system;
+        source-label: root.mesh-source;
         refresh => { root.mesh-refresh(); }
         status: root.mesh-status; peers: root.mesh-peers; can-login: root.mesh-can-login;
         close => { root.mesh-panel-open = false; }

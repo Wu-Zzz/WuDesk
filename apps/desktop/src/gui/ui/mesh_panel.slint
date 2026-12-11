@@ -6,7 +6,7 @@ export component MeshPanel inherits Rectangle {
     in property <[MeshPeer]> peers;
     callback close();
     callback refresh();
-    in property <bool> system-client;
+    in property <string> source-label;
     in property <bool> has-login-url;
     callback open-login();
     callback copy-login();
@@ -28,8 +28,8 @@ export component MeshPanel inherits Rectangle {
                 Button { text: "刷新"; clicked => { root.refresh(); } }
                 Button { text: "关闭"; clicked => { root.close(); } }
             }
-            Text { text: (root.system-client ? "官方客户端 · " : "") + root.status; color: #465467; wrap: word-wrap; }
-            if root.can-login: Button { text: root.system-client ? "打开 Tailscale" : "连接 Tailscale"; clicked => { root.login(); } }
+            Text { text: root.source-label + root.status; color: #465467; wrap: word-wrap; }
+            if root.can-login: Button { text: "连接 Tailscale"; clicked => { root.login(); } }
             if root.has-login-url: HorizontalLayout {
                 spacing: 8px;
                 Button { text: "打开登录页"; clicked => { root.open-login(); } }

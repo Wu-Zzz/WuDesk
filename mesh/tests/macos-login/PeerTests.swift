@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 
 final class PeerTests: XCTestCase {
-    func testSystemPeerRefresh() throws {
+    func testBundledPeerRefresh() throws {
         continueAfterFailure = false
         let app = XCUIApplication(url: URL(fileURLWithPath: "/Applications/WuDesk.app"))
         func button(_ title: String) -> XCUIElement {
@@ -16,7 +16,7 @@ final class PeerTests: XCTestCase {
         XCTAssertTrue(devices.waitForExistence(timeout: 10))
         devices.click()
         XCTAssertTrue(button("刷新").waitForExistence(timeout: 5))
-        XCTAssertTrue(button("打开 Tailscale").waitForExistence(timeout: 10))
+        XCTAssertTrue(button("连接 Tailscale").waitForExistence(timeout: 10))
         let refresh = button("刷新")
         for phase in ["initial", "recent", "offline", "back"] {
             let peer = button("CI-peer-" + phase)

@@ -18,8 +18,7 @@ inline constexpr char kSystemTailscale[] = "/Applications/Tailscale.app/Contents
 
 inline bool use_system_tailscale() {
 #ifdef __APPLE__
-    // Match the installer: a partial installation cannot provide the system CLI.
-    return is_executable_file(kSystemTailscale);
+    return access("/var/run/local.crossdesk.mesh-system-vpn", F_OK) == 0;
 #else
     return false;
 #endif
@@ -51,6 +50,9 @@ public:
         if (child_) return false;
         const auto cli = cli_path();
         if (cli.empty()) return false;
+#ifdef __APPLE__
+        if (!is_executable_file(cli.c_str())) return false;
+#endif
         std::vector<const char*> args{cli.c_str()};
 #ifdef __APPLE__
         if (cli == kSystemTailscale) {
@@ -140,12 +142,7 @@ public:
     void sign_in() {
         if (login.active()) return;
 #ifdef __APPLE__
-        if (system) {
-            // Let the official client manage sign-in and its existing preferences.
-            SDL_OpenURL("file:///Applications/Tailscale.app");
-            next = {};
-            return;
-        }
+        if (use_system_tailscale()) return;
 #endif
         login_started = std::chrono::steady_clock::now();
         pending_url.clear();
