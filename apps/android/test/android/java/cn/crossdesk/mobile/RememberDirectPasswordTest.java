@@ -15,7 +15,17 @@ public class RememberDirectPasswordTest {
         RecentConnections history = new RecentConnections(context);
         String scope = "remote-password:" + server + ":" + id;
         try {
-            history.save(server, id, "test", "windows", true, "A1b2C3");
+            String pin = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+            // Simulate the endpoint-only record and encrypted secret used before pinning.
+            org.json.JSONObject legacy = new org.json.JSONObject().put("id", id).put("remember", true);
+            context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit()
+                    .putString("recentList:" + server, new org.json.JSONArray().put(legacy).toString()).commit();
+            new SecretStore(context).put(scope, "A1b2C3");
+            assertTrue(history.remembersPassword(server, id));
+            assertEquals("", history.password(server, id));
+            assertEquals("", history.knownMeshEndpoint(server, "100.75.10.13"));
+            history.save(server, id, "test", "windows", true, "A1b2C3", pin);
+            assertEquals(id, history.knownMeshEndpoint(server, "100.75.10.13"));
             RecentConnections reopened = new RecentConnections(context);
             assertTrue(reopened.remembersPassword(server, explicit));
             assertEquals("A1b2C3", reopened.password(server, explicit));
