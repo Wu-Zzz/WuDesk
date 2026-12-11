@@ -152,6 +152,12 @@ def mac_package(version):
             d.mkdir(parents=True)
         for name in ("tailscale", "tailscaled", "Tailscale-LICENSE.txt"):
             shutil.copy2(PAYLOAD / name, helpers / name)
+        shutil.copy2(MESH / "packaging/mac-network-service", helpers)
+        identity = os.environ.get("CROSSDESK_MACOS_SIGN_IDENTITY")
+        if identity and identity != "-":
+            for name in ("tailscale", "tailscaled"):
+                run("codesign", "--force", "--options", "runtime", "--timestamp",
+                    "--sign", identity, helpers / name)
         shutil.copyfile(MESH / "packaging/mac-launch.plist", daemons / "local.crossdesk.mesh.plist")
         shutil.copy2(MESH / "packaging/mac-postinstall", scripts / "postinstall")
         (scripts / "postinstall").chmod(0o755)

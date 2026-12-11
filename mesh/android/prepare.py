@@ -33,6 +33,7 @@ def integrate(ts, crossdesk, apk):
         src = lib / "src/main"
         shutil.copytree(crossdesk / "apps/android/app/src/main", src)
         shutil.copyfile(Path(__file__).with_name("library.gradle.kts"), lib / "build.gradle.kts")
+        replace(lib / "build.gradle.kts", "@WUDESK_VERSION@", version)
         native = [n for n in bundle.namelist() if n.startswith("lib/arm64-v8a/") and n.endswith(".so")]
         if not native:
             raise ValueError("Missing CrossDesk ARM64 native code")
@@ -193,7 +194,7 @@ def integrate(ts, crossdesk, apk):
               onClick = {
                 val intent = android.content.Intent(context, cn.crossdesk.mobile.MainActivity::class.java)
                 intent.addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                intent.putExtra("mesh_peer", "$meshIP:52888")
+                intent.putExtra("mesh_peer", meshIP)
                 context.startActivity(intent)
               },
               modifier = Modifier.padding(16.dp),

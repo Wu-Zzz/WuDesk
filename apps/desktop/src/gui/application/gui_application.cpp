@@ -2433,6 +2433,13 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     if (!ui_->gallery_control_id.empty() && !ui_->gallery_transition.Active())
       SendKeyInput(std::string(text), pressed, ctrl, alt, shift, meta);
   });
+  main->on_mesh_known_endpoint([this](slint::SharedString ip) {
+    for (const auto& [_, recent] : recent_connections_) {
+      if (recent.lan.address == std::string(ip) && lan::ValidFingerprint(recent.lan.fingerprint))
+        return UiText(lan::FormatEndpoint(recent.lan.address, recent.lan.port));
+    }
+    return slint::SharedString{};
+  });
   main->on_mesh_refresh([this, main] {
     main->set_mesh_status("正在刷新 Tailscale 设备…");
     ui_->mesh_client.next = {};

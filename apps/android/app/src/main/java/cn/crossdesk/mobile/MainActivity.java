@@ -1811,7 +1811,14 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if (peer == null) return false;
         getIntent().removeExtra("mesh_peer");
         if (session == null && !"home".equals(page)) home("");
-        promptConnection(peer);
+        String known = history.knownMeshEndpoint(serverKey(), peer);
+        if (!known.isEmpty()) {
+            promptConnection(known);
+        } else {
+            remote.setText(NativeSession.directEndpoint(peer));
+            remote.setSelection(remote.length());
+            remote.requestFocus();
+        }
         return true;
     }
     @Override protected void onStart() {

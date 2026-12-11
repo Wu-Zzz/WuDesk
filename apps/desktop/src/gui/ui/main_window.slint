@@ -477,6 +477,7 @@ export component MainWindow inherits Window {
     in property <bool> mesh-can-login;
     in property <[MeshPeer]> mesh-peers;
     callback mesh-refresh();
+    pure callback mesh-known-endpoint(string) -> string;
     in property <bool> mesh-has-login-url;
     callback mesh-open-login();
     callback mesh-copy-login();
@@ -4728,8 +4729,9 @@ export component MainWindow inherits Window {
         connect-peer(ip) => {
             root.mesh-panel-open = false;
             root.select-connection-mode(true);
-            root.remote-id-input = ip;
-            root.request-lan-connection(ip, "", false);
+            let known = root.mesh-known-endpoint(ip);
+            root.remote-id-input = known == "" ? ip + ":52888" : known;
+            if known != "" { root.request-lan-connection(known, "", false, root.connect-view-only); }
         }
     }
 }

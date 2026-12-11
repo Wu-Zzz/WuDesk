@@ -639,7 +639,7 @@ bool Thumbnail::PrepareMacKeychain(const std::string& cache_directory,
 
 std::string Thumbnail::LoadConnectionPassword(const std::string& id, ConnectionOrigin origin,
                                               const std::string& expected_fingerprint) {
-  if (!IsRemoteId(id) && !IsLanRecordId(id)) return {};
+  if (!IsRemoteId(id) && (!IsLanRecordId(id) || !lan::ValidFingerprint(expected_fingerprint))) return {};
   std::lock_guard lock(mutex_);
   using Access = credential_store::ScopedAccess;
   Access access(origin == ConnectionOrigin::Foreground ? Access::Mode::SelectedConnection

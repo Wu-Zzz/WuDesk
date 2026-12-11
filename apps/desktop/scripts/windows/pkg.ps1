@@ -74,7 +74,7 @@ if (($application.VersionInfo.FileDescription -eq "CrossDesk Portable") -ne $Por
 $requiredFiles = @("CrossDesk.exe", "crossdesk_service.exe", "crossdesk_session_helper.exe",
     "crossdesk_privacy_cursor_helper.exe", "crossdesk_privacy_window.dll", "slint_cpp.dll", "wgc_plugin.dll")
 if (!$Portable) { $requiredFiles += "crossdesk_updater.exe" }
-if (!$Portable -and !$Mesh) { $requiredFiles += "crossdesk_unlock.dll" }
+if (!$Portable) { $requiredFiles += "crossdesk_unlock.dll" }
 $payload = @(foreach ($name in $requiredFiles) { Join-Path $releaseDir $name })
 $payload += @(Get-ChildItem -LiteralPath $releaseDir -File -Filter "*.dll" |
     Where-Object { $_.Name -notin $requiredFiles } | ForEach-Object FullName)

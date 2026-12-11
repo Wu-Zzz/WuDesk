@@ -1,35 +1,14 @@
 #!/bin/sh
 set -eu
-# launchd and the administrative CLI must run against the booted system.
 [ "${3:-/}" = "/" ] || { echo "Install on the current startup disk." >&2; exit 1; }
-bin=/Library/PrivilegedHelperTools/CrossDeskMesh
 job=local.crossdesk.mesh
-plist=/Library/LaunchDaemons/$job.plist
 if launchctl print "system/$job" >/dev/null 2>&1; then
     launchctl bootout "system/$job"
 fi
-# Never run the user-installed CLI as root. Leave the bundled identity intact
-# but unload its daemon on Macs where the desktop client owns the tunnel.
-system_cli=/Applications/Tailscale.app/Contents/MacOS/Tailscale
-if [ -f "$system_cli" ] && [ -x "$system_cli" ]; then
-    mv -f "$plist" "$bin/$job.plist.inactive"
-    exit 0
-fi
 install -d -m 0700 -o root -g wheel /var/db/crossdesk-mesh
-# bootout can return before the previous job has fully released its label.
 for attempt in 1 2 3 4 5; do
-    if launchctl bootstrap system "$plist"; then break; fi
-    if [ "$attempt" = 5 ]; then
-        echo "Cannot start the WuDesk network service after five attempts." >&2
-        exit 1
-    fi
+    if launchctl bootstrap system "/Library/LaunchDaemons/$job.plist"; then exit 0; fi
     sleep 1
 done
-user=$(stat -f '%Su' /dev/console)
-case "$user" in root|loginwindow|_mbsetupuser|'') exit 0 ;; esac
-for n in $(seq 1 20); do
-    if "$bin/tailscale" --socket=/var/run/crossdesk-mesh.sock set --operator="$user"; then exit 0; fi
-    sleep 1
-done
-echo "Network service started, but setting the console user as operator failed." >&2
+echo "Cannot start the WuDesk network service." >&2
 exit 1

@@ -3,7 +3,7 @@
 <plist version="1.0"><dict>
 <key>Label</key><string>local.crossdesk.mesh</string>
 <key>ProgramArguments</key><array>
-<string>/Library/PrivilegedHelperTools/CrossDeskMesh/tailscaled</string>
+<string>/Library/PrivilegedHelperTools/CrossDeskMesh/mac-network-service</string>
 <string>--tun=utun</string>
 <string>--socket=/var/run/crossdesk-mesh.sock</string>
 <string>--statedir=/var/db/crossdesk-mesh</string>

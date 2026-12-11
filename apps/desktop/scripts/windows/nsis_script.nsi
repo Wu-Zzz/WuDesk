@@ -15,7 +15,7 @@
 !define PRODUCT_WEB_SITE "https://github.com/Wu-Zzz/WuDesk"
 !define APP_NAME "WuDesk"
 !define UNINSTALL_REG_KEY "WuDesk"
-!define UNLOCK_CLSID "{FBEC31A3-7425-4EB0-9A95-C0F61B79CF3A}"
+!define UNLOCK_CLSID "{673AB18A-EE4E-4951-83BC-F4D9E9D67C1F}"
 !define UNLOCK_PROVIDER "Software\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\${UNLOCK_CLSID}"
 !define UNLOCK_COM "Software\Classes\CLSID\${UNLOCK_CLSID}"
 !define PRODUCT_SERVICE_NAME "WuDeskService"
@@ -178,7 +178,7 @@ installApp:
     ; Publish the repair entry before service registration or verification can fail.
     File "/oname=${REPAIR_FILENAME}" "${REPAIR_SCRIPT}"
     SetShellVarContext all
-    CreateShortCut "$SMPROGRAMS\${REPAIR_SHORTCUT}" "$INSTDIR\${REPAIR_FILENAME}" "" "$INSTDIR\CrossDesk.exe"
+    CreateShortCut "$SMPROGRAMS\${REPAIR_SHORTCUT}" "$INSTDIR\${REPAIR_FILENAME}" "" "$INSTDIR\WuDesk.exe"
     SetShellVarContext current
     File "${APP_BUILD_DIR}\crossdesk_privacy_cursor_helper.exe"
     File "${APP_BUILD_DIR}\crossdesk_privacy_window.dll"
@@ -195,7 +195,7 @@ installApp:
 
 !ifdef CROSSDESK_MESH
     File /oname=mesh-cli.exe "..\..\..\..\build\mesh\payload\tailscale.exe"
-!else
+!endif
     ; LogonUI loads this DLL as SYSTEM. Always use the native, protected
     ; system directory even when the user chooses a custom application folder.
     !if "${TARGET_ARCH}" == "x64"
@@ -205,8 +205,8 @@ installApp:
         ${IfNot} ${RunningX64}
     !endif
         SetOutPath "$SYSDIR"
-        File "${APP_BUILD_DIR}\crossdesk_unlock.dll"
-        WriteRegStr HKLM "${UNLOCK_COM}\InprocServer32" "" "$SYSDIR\crossdesk_unlock.dll"
+        File /oname=wudesk_unlock.dll "${APP_BUILD_DIR}\crossdesk_unlock.dll"
+        WriteRegStr HKLM "${UNLOCK_COM}\InprocServer32" "" "$SYSDIR\wudesk_unlock.dll"
         WriteRegStr HKLM "${UNLOCK_COM}\InprocServer32" "ThreadingModel" "Apartment"
         WriteRegStr HKLM "${UNLOCK_PROVIDER}" "" "WuDesk"
         SetOutPath "$INSTDIR"
@@ -216,7 +216,6 @@ installApp:
     !else
         ${EndIf}
     !endif
-!endif
 
 !ifdef CROSSDESK_MESH
     ; Keep driver setup on demand. Headless and microphone setup already
@@ -302,7 +301,7 @@ uninstallApp:
         MessageBox MB_ICONSTOP "Could not remove the bundled network service."
         Abort
     ${EndIf}
-!else
+!endif
     ; LogonUI loads this DLL as SYSTEM. Always use the native, protected
     ; system directory even when the user chooses a custom application folder.
     !if "${TARGET_ARCH}" == "x64"
@@ -313,14 +312,13 @@ uninstallApp:
     !endif
         DeleteRegKey HKLM "${UNLOCK_PROVIDER}"
         DeleteRegKey HKLM "${UNLOCK_COM}"
-        Delete /REBOOTOK "$SYSDIR\crossdesk_unlock.dll"
+        Delete /REBOOTOK "$SYSDIR\wudesk_unlock.dll"
     !if "${TARGET_ARCH}" == "x64"
         ${EnableX64FSRedirection}
         SetRegView 32
     !else
         ${EndIf}
     !endif
-!endif
     Call un.UnregisterInstalledService
     ${If} $PurgeLocalData == ${BST_CHECKED}
         ClearErrors

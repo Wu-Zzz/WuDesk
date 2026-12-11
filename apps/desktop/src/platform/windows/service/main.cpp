@@ -84,7 +84,7 @@ int main(int argc, char* argv[]) {
     const auto expected = argc == 3 ? std::string(argv[2]) : crossdesk::WindowsHostBuildId();
     const auto error = UpgradeVerificationError(expected);
     if (!error.empty()) {
-      crossdesk::PathManager paths("CrossDesk");
+      crossdesk::PathManager paths("WuDesk");
       crossdesk::InitLogger(paths.GetLogPath(), "crossdesk-service-cli");
       crossdesk::get_logger()->error("Service upgrade incomplete: {} Expected build: {}", error, expected);
       std::cerr << error << '\n';
