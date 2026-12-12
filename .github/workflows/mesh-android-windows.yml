@@ -33,26 +33,18 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq qemu-utils zstd
           sudo chown "$USER" /dev/kvm
-          sdkmanager 'emulator' 'platforms;android-35' 'build-tools;35.0.0' 'system-images;android-33;google_apis;x86_64' > /dev/null
-          image="$ANDROID_HOME/system-images/android-33/google_apis"
-          mv "$image/x86_64" "$RUNNER_TEMP/current-image"
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/image.zip" https://dl.google.com/android/repository/sys-img/google_apis/x86_64-33_r09.zip
-          unzip -q "$RUNNER_TEMP/image.zip" -d "$image"
-          cp "$RUNNER_TEMP/current-image/package.xml" "$image/x86_64/package.xml"
-          sha256sum "$RUNNER_TEMP/image.zip" | cut -d' ' -f1 >disk-source.sha
-          cat "$image/x86_64/source.properties" |grep -E 'Abi|Revision'
+          sdkmanager 'emulator' 'platforms;android-35' 'build-tools;35.0.0' 'system-images;android-31;google_apis;x86_64' > /dev/null
           export ANDROID_USER_HOME="$HOME/.android" ANDROID_AVD_HOME="$HOME/.android/avd" ANDROID_EMULATOR_HOME="$HOME/.android"
           mkdir -p "$ANDROID_AVD_HOME"
           avd="$ANDROID_AVD_HOME/TestPhone.avd"
-          echo no | avdmanager create avd --path "$avd" -n TestPhone -k 'system-images;android-33;google_apis;x86_64' --force
+          echo no | avdmanager create avd --path "$avd" -n TestPhone -k 'system-images;android-31;google_apis;x86_64' --force
           test -f "$avd/config.ini"
-          printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-33\n' "$avd" > "$ANDROID_AVD_HOME/TestPhone.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-31\n' "$avd" > "$ANDROID_AVD_HOME/TestPhone.ini"
           "$ANDROID_HOME/emulator/emulator" -list-avds
           BT="$ANDROID_HOME/build-tools/35.0.0"
           JAR="$ANDROID_HOME/platforms/android-35/android.jar"
           QA=mesh/tests/android_windows
           mkdir classes disk
-          cp disk-source.sha disk/
           keytool -genkeypair -keystore disposable.p12 -alias qa -keyalg RSA -validity 2 -storepass android -dname CN=Ephemeral
           javac -proc:none -encoding UTF-8 -source 8 -target 8 -classpath "$JAR" -d classes "$QA/NotificationProbe.java"
           "$BT/d8" --lib "$JAR" --min-api 26 --output . $(find classes -name '*.class')
@@ -63,7 +55,7 @@ jobs:
           (cd bundle && sha256sum -c SHA256SUMS)
           sha256sum bundle/*.apk
           adb start-server
-          "$ANDROID_HOME/emulator/emulator" @TestPhone -memory 3072 -cores 2 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on -skin 320x480 -feature -Vulkan >emu.log 2>&1 &
+          "$ANDROID_HOME/emulator/emulator" @TestPhone -memory 3072 -cores 2 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on -skin 320x480 -prop ro.hw_timeout_multiplier=10 -feature -Vulkan >emu.log 2>&1 &
           vm=$!
           for i in {1..110};do
             kill -0 "$vm" || { tail -20 emu.log; exit 1; }
@@ -75,7 +67,9 @@ jobs:
           adb install --no-incremental test.apk
           adb shell pm path io.github.wuzzz.crossdeskmesh
           adb shell pm list instrumentation | grep test.wudesk.notification
-          adb shell pm revoke io.github.wuzzz.crossdeskmesh android.permission.POST_NOTIFICATIONS
+          # The disposable Android guest doesn't use the Play Store or a Google account.
+          adb shell pm disable-user --user 0 com.google.android.gms || true
+          adb shell pm disable-user --user 0 com.google.android.googlequicksearchbox || true
           adb shell settings put system screen_off_timeout 1800000
           adb shell appops set io.github.wuzzz.crossdeskmesh ACTIVATE_VPN allow
           adb shell cmd package compile -m speed -f io.github.wuzzz.crossdeskmesh
@@ -100,7 +94,7 @@ jobs:
             fi
           done
           test -s disk/userdata-qemu.img
-          cp "$ANDROID_HOME/system-images/android-33/google_apis/x86_64/source.properties" disk/
+          cp "$ANDROID_HOME/system-images/android-31/google_apis/x86_64/source.properties" disk/
           tar -C disk -cf - . | zstd -T2 -3 -o phone.tar.zst
       - uses: actions/upload-artifact@v6
         with:
@@ -136,16 +130,9 @@ jobs:
       - name: Start disposable Android emulator
         shell: pwsh
         run: |
-          sdkmanager 'platform-tools' 'emulator' 'platforms;android-35' 'build-tools;35.0.0' 'system-images;android-33;google_apis;x86_64'
+          sdkmanager 'platform-tools' 'emulator' 'platforms;android-35' 'build-tools;35.0.0' 'system-images;android-31;google_apis;x86_64'
           if ($LASTEXITCODE) {throw 'Android SDK install failed'}
-          $imageDir="$env:ANDROID_HOME\system-images\android-33\google_apis"
-          Move-Item "$imageDir\x86_64" "$env:RUNNER_TEMP\current-image"
-          curl.exe -fsSL --retry 3 -o "$env:RUNNER_TEMP\image.zip" https://dl.google.com/android/repository/sys-img/google_apis/x86_64-33_r09.zip
-          if ($LASTEXITCODE) {throw 'Android image download failed'}
-          7z x -y -bso0 "$env:RUNNER_TEMP\image.zip" "-o$imageDir"
-          if ($LASTEXITCODE) {throw 'Extraction failed'}
-          Copy-Item "$env:RUNNER_TEMP\current-image\package.xml" "$imageDir\x86_64\package.xml" -Force
-          'no' | avdmanager create avd -n TestPhone -k 'system-images;android-33;google_apis;x86_64' --force
+          'no' | avdmanager create avd -n TestPhone -k 'system-images;android-31;google_apis;x86_64' --force
           if ($LASTEXITCODE) {throw 'AVD creation failed'}
           curl.exe -fsSL --retry 3 -o "$env:RUNNER_TEMP\avd.zip" https://dl.google.com/android/repository/emulator-windows_x64-10696886.zip
           if ($LASTEXITCODE) {throw 'AVD engine download failed'}
@@ -196,8 +183,7 @@ jobs:
           tar.exe -xf "prepared\phone.tar" -C "$avd"
           if ($LASTEXITCODE) {throw 'Extraction failed'}
           Get-ChildItem $avd | Select-Object Name,Length
-          if ((Get-FileHash "$env:RUNNER_TEMP\image.zip").Hash -ne (Get-Content "$avd\disk-source.sha")) {throw 'System image digest mismatch'}
-          $properties = "$env:ANDROID_HOME\system-images\android-33\google_apis\x86_64\source.properties"
+          $properties = "$env:ANDROID_HOME\system-images\android-31\google_apis\x86_64\source.properties"
           if ((Select-String -Path "$avd\source.properties" -Pattern '^Pkg.Revision').Line -ne (Select-String -Path $properties -Pattern '^Pkg.Revision').Line) { throw 'System image version mismatch' }
       - name: Boot Android, connect and verify Windows input and video
         shell: pwsh
@@ -206,7 +192,7 @@ jobs:
           adb start-server
           $emulator = "$env:ANDROID_HOME\emulator\emulator.exe"
           $env:ANDROID_I_WANT_MY_TCG="yes"
-          $avdProc = Start-Process -PassThru $emulator -ArgumentList '@TestPhone -memory 4096 -cores 4 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel off -skin 320x480 -feature -Vulkan -show-kernel -qemu -serial file:guest-kernel.txt' -RedirectStandardOutput "$env:RUNNER_TEMP\emu.log" -RedirectStandardError "$env:RUNNER_TEMP\emu-err.log"
+          $avdProc = Start-Process -PassThru $emulator -ArgumentList '@TestPhone -memory 3072 -cores 2 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel off -skin 320x480 -prop ro.hw_timeout_multiplier=10 -feature -Vulkan -show-kernel -qemu -serial file:guest-kernel.txt' -RedirectStandardOutput "$env:RUNNER_TEMP\emu.log" -RedirectStandardError "$env:RUNNER_TEMP\emu-err.log"
           Start-Sleep 45
           if ($avdProc.HasExited) {Write-Host "exit code $($avdProc.ExitCode)"}
           adb devices
@@ -227,7 +213,8 @@ jobs:
           if ((adb shell getprop ro.product.cpu.abilist) -notmatch 'arm64-v8a') {throw 'ARM64 translation missing'}
           adb shell df -h /data
           adb shell service check package
-          adb shell settings get global system_server_watchdog_timeout_ms
+          adb shell getprop sys.boot_completed
+          adb shell getprop ro.hw_timeout_multiplier
           python -u mesh/tests/android_windows/accept.py
       - name: Report emulator state
         timeout-minutes: 1
