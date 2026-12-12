@@ -1,7 +1,5 @@
 #include "lan_session_manager.h"
-#ifdef __ANDROID__
-#include "mobile_dial.h"
-#endif
+#include "mesh_dial.h"
 
 #include <openssl/crypto.h>
 #include <openssl/rand.h>
@@ -845,30 +843,39 @@ void SessionManager::Tick() {
       }
     }
   }
-#ifdef __ANDROID__
-  // The outgoing-only manager owns at most one session. Rotate the channel
-  // before polling so a late event cannot authenticate the previous socket.
-  if (controller_peer_ && !stopping_ && !sessions_.empty()) {
-    auto s = sessions_.begin()->second;
-    if (!s->closing && s->retry_dial_at != Clock::time_point{} &&
-        Clock::now() >= s->retry_dial_at) {
+  // Desktop managers may own several incoming and outgoing sessions. Rotate
+  // only due channels before polling, so obsolete events cannot send auth.
+  if (!stopping_) {
+    const auto now = Clock::now();
+    for (auto it = sessions_.begin(); it != sessions_.end();) {
+      auto current = it++;
+      auto& s = current->second;
+      if (s->closing || s->retry_dial_at == Clock::time_point{} || now < s->retry_dial_at)
+        continue;
       s->retry_dial_at = {};
-      auto target = ParseDialEndpoint(s->target.address, s->target.port);
+      const auto target = ParseDialEndpoint(s->target.address, s->target.port);
       auto channel = transport_.Connect(target, s->expected_key);
-      sessions_.erase(s->channel->id);
-      s->channel = channel;
-      sessions_.emplace(channel->id, s);
-      s->deadline = Clock::now() + std::chrono::seconds(8);
+      auto entry = sessions_.extract(current);
+      entry.key() = channel->id;
+      entry.mapped()->channel = std::move(channel);
+      entry.mapped()->deadline = now + std::chrono::seconds(8);
+      sessions_.insert(std::move(entry));
     }
   }
   auto retry_dial = [&](const SessionPtr& s, const std::string& reason) {
-    if (!controller_peer_ || stopping_ || !RetryMobileDial(*s, reason)) return false;
+#ifdef __ANDROID__
+    const bool mobile = controller_peer_ != nullptr;
+#else
+    // Other outgoing-only clients (iOS, HarmonyOS) retain their original policy.
+    if (controller_peer_) return false;
+    constexpr bool mobile = false;
+#endif
+    if (stopping_ || !RetryMeshDial(*s, reason, mobile)) return false;
     ++s->dial_retries;
     s->retry_dial_at = Clock::now() + std::chrono::milliseconds(750);
     transport_.Close(s->channel);
     return true;
   };
-#endif
   for (auto& event : transport_.Poll()) {
     auto it = sessions_.find(event.channel->id);
     if (it == sessions_.end()) {
@@ -892,9 +899,7 @@ void SessionManager::Tick() {
     }
     auto s = it->second;
     if (s->closing || s->retry_dial_at != Clock::time_point{}) continue;
-#ifdef __ANDROID__
     if (event.kind == Transport::Event::Closed && retry_dial(s, event.payload)) continue;
-#endif
     if (hooks_.diagnostic && !s->channel->dial_diagnostic.empty() &&
         s->phase == Session::Connecting) {
       const std::string outcome =
@@ -942,9 +947,7 @@ void SessionManager::Tick() {
     }
     if (s->phase != Session::Connected && now >= s->deadline &&
         !(s->phase == Session::Connecting && IsDnsName(s->target.address))) {
-#ifdef __ANDROID__
       if (retry_dial(s, "Timeout")) continue;
-#endif
       Fail(s, s->phase == Session::Negotiating ? "IceConnectionTimeout"
                                                : "Timeout");
       continue;
