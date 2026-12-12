@@ -37,10 +37,16 @@ jobs:
           if ($LASTEXITCODE) {throw 'Android SDK install failed'}
           'no' | avdmanager create avd -n TestPhone -k 'system-images;android-30;google_apis;x86_64' --force
           if ($LASTEXITCODE) {throw 'AVD creation failed'}
+          curl.exe -fsSL --retry 3 -o "$env:RUNNER_TEMP\avd.zip" https://dl.google.com/android/repository/emulator-windows_x64-12414864.zip
+          if ($LASTEXITCODE) {throw 'AVD engine download failed'}
+          Move-Item "$env:ANDROID_HOME\emulator" "$env:RUNNER_TEMP\sdk-emulator"
+          tar.exe -xf "$env:RUNNER_TEMP\avd.zip" -C "$env:ANDROID_HOME"
+          if ($LASTEXITCODE) {throw 'AVD engine extraction failed'}
+          adb start-server
           $emulator = "$env:ANDROID_HOME\emulator\emulator.exe"
           $env:ANDROID_I_WANT_MY_TCG="yes"
-          Start-Process $emulator -ArgumentList '@TestPhone -memory 2048 -cores 2 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel off -no-metrics -skin 540x960' -RedirectStandardOutput "$env:RUNNER_TEMP\emu.log" -RedirectStandardError "$env:RUNNER_TEMP\emu-err.log"
-          Start-Sleep 8
+          Start-Process $emulator -ArgumentList '@TestPhone -memory 2048 -cores 1 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel off -no-metrics -skin 480x800 -feature -Vulkan -show-kernel -verbose' -RedirectStandardOutput "$env:RUNNER_TEMP\emu.log" -RedirectStandardError "$env:RUNNER_TEMP\emu-err.log"
+          Start-Sleep 40
           Get-Content "$env:RUNNER_TEMP\emu.log" -Tail 12
           Get-Content "$env:RUNNER_TEMP\emu-err.log" -Tail 8
           if (!(Get-Process 'qemu*' -ErrorAction SilentlyContinue)) {throw 'Emulator did not start'}
@@ -49,6 +55,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          $env:GOMAXPROCS=2
           go -C ts test -c -o ../control.exe ../mesh/tests/windows_session/control_test.go
           if ($LASTEXITCODE) { throw 'Control build failed' }
           python -m pip install -q pywin32 pillow
@@ -79,9 +86,11 @@ jobs:
         run: |
           adb devices
           for ($i=0;$i -lt 210;$i++){
+            if (!(Get-Process 'qemu*' -ErrorAction SilentlyContinue)) {throw 'Emulator exited while booting'}
             if ((adb shell getprop sys.boot_completed 2>$null) -match '^1') {break}
             Start-Sleep 4
           }
+          if ($i -ge 210) {throw "no boot"}
           adb shell getprop ro.product.cpu.abilist
           adb shell getprop sys.boot_completed
           if ((adb shell getprop ro.product.cpu.abilist) -notmatch 'arm64-v8a') {throw 'ARM64 translation missing'}
@@ -94,7 +103,9 @@ jobs:
         if: failure()
         shell: pwsh
         run: |
-          Get-Content "$env:RUNNER_TEMP\emu.log" -Tail 10 -ErrorAction SilentlyContinue
+          Get-Process 'qemu*' -ErrorAction SilentlyContinue | Select-Object Name,CPU,WorkingSet
+          Get-Content "$env:RUNNER_TEMP\emu.log" -Tail 40 -ErrorAction SilentlyContinue
+          Get-WinEvent -FilterHashtable @{LogName='Application';Id=1000} -MaxEvents 6 -ErrorAction SilentlyContinue | Where-Object Message -like '*qemu*' | Select-Object Message
           Get-Content "$env:RUNNER_TEMP\emu-err.log" -Tail 10 -ErrorAction SilentlyContinue
           adb devices
           exit 0
