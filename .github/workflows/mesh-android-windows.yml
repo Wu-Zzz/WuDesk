@@ -1,0 +1,79 @@
+name: WuDesk Android to Windows acceptance
+on:
+  push:
+    branches: ['qa/17102-android-windows']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  remote:
+    runs-on: windows-2025
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - uses: actions/checkout@v5
+        with:
+          repository: tailscale/tailscale
+          ref: cbc74fe48ef1b1649f69a4d9a602319427e25102
+          path: ts
+          persist-credentials: false
+      - uses: android-actions/setup-android@v3
+      - name: Start disposable Android emulator
+        shell: pwsh
+        run: |
+          sdkmanager 'platform-tools' 'emulator' 'platforms;android-35' 'build-tools;35.0.0' 'system-images;android-30;google_apis;x86_64'
+          if ($LASTEXITCODE) {throw 'Android SDK install failed'}
+          'no' | avdmanager create avd -n TestPhone -k 'system-images;android-30;google_apis;x86_64' --force
+          if ($LASTEXITCODE) {throw 'AVD creation failed'}
+          $emulator = "$env:ANDROID_HOME\emulator\emulator.exe"
+          Start-Process $emulator -ArgumentList '@TestPhone -memory 2048 -cores 2 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel off -no-metrics -skin 720x1280' -RedirectStandardOutput "$env:RUNNER_TEMP\emu.log" -RedirectStandardError "$env:RUNNER_TEMP\emu-err.log"
+          Start-Sleep 8
+          Get-Content "$env:RUNNER_TEMP\emu.log" -Tail 12
+          Get-Content "$env:RUNNER_TEMP\emu-err.log" -Tail 8
+          if (!(Get-Process 'qemu*' -ErrorAction SilentlyContinue)) {throw 'Emulator did not start'}
+      - name: Prepare isolated Windows desktop and test controller
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          go -C ts test -c -o ../control.exe ../mesh/tests/windows_session/control_test.go
+          if ($LASTEXITCODE) { throw 'Control build failed' }
+          python -m pip install -q pywin32 pillow
+          foreach ($id in @('48936567833','48936571296')) {
+            $name=if ($id -eq '48936567833') {'WuDesk-Android-arm64-unsigned'} else {'WuDesk-Windows-x64'}
+            for ($i=0; $i -lt 100; $i++) {
+              $assets=gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$id/artifacts" --jq '.artifacts[].name'
+              if ($assets -contains $name -or $assets -eq $name) {break}
+              Start-Sleep 15
+            }
+            gh run download $id -n $name -D bundle -R $env:GITHUB_REPOSITORY
+            if ($LASTEXITCODE) {throw 'Candidate missing'}
+          }
+          $pkg=Resolve-Path bundle/WuDesk-Windows-x64.exe
+          if ((Start-Process $pkg '/S' -Wait -PassThru).ExitCode -notin @(0,3010)) {throw 'Install failed'}
+          for ($i=0;$i -lt 150;$i++){
+            if ((adb shell getprop sys.boot_completed 2>$null) -match '^1') {break}
+            Start-Sleep 4
+          }
+          adb shell getprop ro.product.cpu.abilist
+          adb shell getprop sys.boot_completed
+          if ((adb shell getprop ro.product.cpu.abilist) -notmatch 'arm64-v8a') {throw 'ARM64 translation missing'}
+          Remove-Item Env:GH_TOKEN
+          python mesh/tests/android_windows/accept.py
+      - name: Report emulator state
+        if: failure()
+        shell: pwsh
+        run: |
+          Get-Content "$env:RUNNER_TEMP\emu.log" -Tail 10 -ErrorAction SilentlyContinue
+          Get-Content "$env:RUNNER_TEMP\emu-err.log" -Tail 10 -ErrorAction SilentlyContinue
+          adb devices
