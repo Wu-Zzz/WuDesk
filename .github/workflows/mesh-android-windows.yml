@@ -37,7 +37,7 @@ jobs:
           if ($LASTEXITCODE) {throw 'Android SDK install failed'}
           'no' | avdmanager create avd -n TestPhone -k 'system-images;android-27;default;arm64-v8a' --force
           if ($LASTEXITCODE) {throw 'AVD creation failed'}
-          curl.exe -fsSL --retry 3 -o "$env:RUNNER_TEMP\avd.zip" https://dl.google.com/android/repository/emulator-windows_x64-10696886.zip
+          curl.exe -fsSL --retry 3 -o "$env:RUNNER_TEMP\avd.zip" https://dl.google.com/android/repository/emulator-windows_x64-7196367.zip
           if ($LASTEXITCODE) {throw 'AVD engine download failed'}
           Move-Item "$env:ANDROID_HOME\emulator" "$env:RUNNER_TEMP\sdk-emulator"
           7z x -y -bso0 "$env:RUNNER_TEMP\avd.zip" "-o$env:ANDROID_HOME"
@@ -77,10 +77,12 @@ jobs:
         shell: pwsh
         timeout-minutes: 43
         run: |
+          Get-Content "$env:USERPROFILE\.android\avd\TestPhone.ini"
+          Get-Content "$env:USERPROFILE\.android\avd\TestPhone.avd\config.ini" | Select-String 'abi.type|image.sysdir.1|hw.cpu.arch'
           adb start-server
           $emulator = "$env:ANDROID_HOME\emulator\emulator.exe"
           $env:ANDROID_I_WANT_MY_TCG="yes"
-          $avdProc = Start-Process -PassThru $emulator -ArgumentList '@TestPhone -partition-size 2047 -memory 2048 -cores 2 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel off -skin 320x480 -feature -Vulkan -show-kernel' -RedirectStandardOutput "$env:RUNNER_TEMP\emu.log" -RedirectStandardError "$env:RUNNER_TEMP\emu-err.log"
+          $avdProc = Start-Process -PassThru $emulator -ArgumentList '@TestPhone -partition-size 2047 -memory 2048 -cores 2 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel off -skin 320x480 -feature -Vulkan -show-kernel -verbose' -RedirectStandardOutput "$env:RUNNER_TEMP\emu.log" -RedirectStandardError "$env:RUNNER_TEMP\emu-err.log"
           Start-Sleep 45
           if ($avdProc.HasExited) {Write-Host "exit code $($avdProc.ExitCode)"}
           adb devices
@@ -111,7 +113,7 @@ jobs:
         run: |
           Get-Process 'qemu*' -ErrorAction SilentlyContinue | Select-Object Name,CPU,WorkingSet
           Get-Content "$env:RUNNER_TEMP\emu.log" -Tail 60 -ErrorAction SilentlyContinue
-          adb logcat -b events -d -t 150 | Select-String -Pattern 'am_crash|am_anr|watchdog' | Select-Object -Last 6
+          if (Test-Path test-stages.txt) {Get-Content test-stages.txt -Tail 15}
           Get-Content guest-kernel.txt -Tail 10 -ErrorAction SilentlyContinue
           Get-WinEvent -FilterHashtable @{LogName='Application';Id=1000} -MaxEvents 6 -ErrorAction SilentlyContinue | Where-Object Message -like '*qemu*' | Select-Object Message
           Get-Content "$env:RUNNER_TEMP\emu-err.log" -Tail 10 -ErrorAction SilentlyContinue
