@@ -79,7 +79,7 @@ jobs:
           adb start-server
           $emulator = "$env:ANDROID_HOME\emulator\emulator.exe"
           $env:ANDROID_I_WANT_MY_TCG="yes"
-          $avdProc = Start-Process -PassThru $emulator -ArgumentList '@TestPhone -memory 3072 -cores 4 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel off -skin 360x640 -feature -Vulkan -show-kernel -qemu -serial file:guest-kernel.txt' -RedirectStandardOutput "$env:RUNNER_TEMP\emu.log" -RedirectStandardError "$env:RUNNER_TEMP\emu-err.log"
+          $avdProc = Start-Process -PassThru $emulator -ArgumentList '@TestPhone -partition-size 4096 -memory 4096 -cores 4 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel off -skin 360x640 -feature -Vulkan -show-kernel -qemu -serial file:guest-kernel.txt' -RedirectStandardOutput "$env:RUNNER_TEMP\emu.log" -RedirectStandardError "$env:RUNNER_TEMP\emu-err.log"
           Start-Sleep 45
           if ($avdProc.HasExited) {Write-Host "exit code $($avdProc.ExitCode)"}
           adb devices
@@ -98,9 +98,11 @@ jobs:
           adb shell getprop ro.product.cpu.abilist
           adb shell getprop sys.boot_completed
           if ((adb shell getprop ro.product.cpu.abilist) -notmatch 'arm64-v8a') {throw 'ARM64 translation missing'}
+          adb shell df -h /data
           adb shell service check package
           python -u mesh/tests/android_windows/accept.py
       - name: Report emulator state
+        timeout-minutes: 1
         if: failure()
         shell: pwsh
         run: |

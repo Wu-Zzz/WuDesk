@@ -10,7 +10,7 @@ bt=sdk/'build-tools/35.0.0'
 android=sdk/'platforms/android-35/android.jar'
 def run(*args,timeout=120):
     p=subprocess.run(list(map(str,args)),capture_output=True,timeout=timeout)
-    if p.returncode: raise RuntimeError(f'{Path(args[0]).name} failed: {p.stderr.decode(errors="replace")[-300:]}')
+    if p.returncode: raise RuntimeError(f'{Path(args[0]).name} failed: {(p.stderr+p.stdout).decode(errors="replace")[:490]}')
     return p.stdout.decode(errors='replace')
 def adb(*args):return run('adb',*args,timeout=200)
 def until(check,limit=60):
@@ -124,17 +124,21 @@ def main():
     sign('bundle/WuDesk-Android-arm64-unsigned.apk','client.apk')
     for apk in ('client.apk','test.apk'):
         print('Installing',apk,flush=True)
-        remote='/data/local/tmp/'+apk
-        run('adb','push','-Z',apk,remote,timeout=480)
-        for i in range(4):
+        for attempt in range(3):
             try:
-                until(lambda: 'not found' not in adb('shell','service','check','package') and 'found' in adb('shell','service','check','activity'),200)
-                result=run('adb','shell','pm','install','-r',remote,timeout=440)
-                if 'Success' in result: break
-                print(result[-160:])
+                until(lambda: 'package:android' in adb('shell','pm','list','packages','--user','0','android'),180)
+                if 'package:'+({'client.apk':package,'test.apk':'test.wudesk.notification'}[apk]) in adb('shell','pm','list','packages','--user','0'):
+                    result='Success'
+                    break
+                if attempt==0:
+                    result=run('adb','install','--no-incremental','--streaming','-r','--user','0',apk,timeout=600)
+                else:
+                    result=run('adb','install','--no-incremental','--no-streaming','-r','--user','0',apk,timeout=600)
+                if 'Success' in result:break
+                print(result[:200])
             except Exception as err:
-                print('Package service not ready',str(err)[-130:],flush=True)
-                time.sleep(12)
+                print('Installation error',str(err)[:450],flush=True)
+                time.sleep(18)
         else: raise RuntimeError('package service did not finish installation')
         print('Installed',apk,flush=True)
         assert 'Success' in result,result[-150:]
