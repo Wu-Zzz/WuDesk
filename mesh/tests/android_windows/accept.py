@@ -131,7 +131,7 @@ def main():
     def ready():
         log=adb('logcat','-d','-s','WuDeskTest:I')
         if 'FAILED' in log or probe.poll() is not None:raise RuntimeError('Android test failed: '+log[-200:])
-        return re.search(r'READY [1-9][0-9]{2,}',log)
+        return re.search(r'\bREADY [1-9][0-9]{2,}\b',log)
     until(ready,155)
     print('Connected, VPN running, video decoder has frames',flush=True)
     verify_touch()

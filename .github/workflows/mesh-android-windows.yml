@@ -38,7 +38,8 @@ jobs:
           'no' | avdmanager create avd -n TestPhone -k 'system-images;android-30;google_apis;x86_64' --force
           if ($LASTEXITCODE) {throw 'AVD creation failed'}
           $emulator = "$env:ANDROID_HOME\emulator\emulator.exe"
-          Start-Process $emulator -ArgumentList '@TestPhone -memory 2048 -cores 2 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel off -no-metrics -skin 720x1280' -RedirectStandardOutput "$env:RUNNER_TEMP\emu.log" -RedirectStandardError "$env:RUNNER_TEMP\emu-err.log"
+          $env:ANDROID_I_WANT_MY_TCG="yes"
+          Start-Process $emulator -ArgumentList '@TestPhone -memory 2048 -cores 2 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel off -no-metrics -skin 540x960' -RedirectStandardOutput "$env:RUNNER_TEMP\emu.log" -RedirectStandardError "$env:RUNNER_TEMP\emu-err.log"
           Start-Sleep 8
           Get-Content "$env:RUNNER_TEMP\emu.log" -Tail 12
           Get-Content "$env:RUNNER_TEMP\emu-err.log" -Tail 8
@@ -63,7 +64,7 @@ jobs:
           }
           $pkg=Resolve-Path bundle/WuDesk-Windows-x64.exe
           if ((Start-Process $pkg '/S' -Wait -PassThru).ExitCode -notin @(0,3010)) {throw 'Install failed'}
-          for ($i=0;$i -lt 150;$i++){
+          for ($i=0;$i -lt 240;$i++){
             if ((adb shell getprop sys.boot_completed 2>$null) -match '^1') {break}
             Start-Sleep 4
           }
