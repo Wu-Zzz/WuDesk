@@ -1,11 +1,11 @@
 {
-  "version": "1.7.10-1",
-  "androidVersionCode": 1071001,
-  "releaseName": "WuDesk 1.7.10-1",
+  "version": "1.7.10-2",
+  "androidVersionCode": 1071002,
+  "releaseName": "WuDesk 1.7.10-2",
   "downloads": {
     "android-arm64": {
-      "version": "1.7.10-1"
+      "version": "1.7.10-2"
     }
   },
-  "releaseNotes": "合入 CrossDesk 1.7.10，包含 Windows 采集恢复、服务升级校验和安卓触控修复。移除手动关联地址，普通连接和电源策略沿用原版。改进 Tailscale 登录链接接收和设备状态刷新。Tailscale 设备可使用上次连接成功的端口，首次连接可编辑端口。修复 Windows 锁屏解锁组件的独立安装，旧 IP 记录首次连接需要重新输入密码。"
+  "releaseNotes": "内置 Tailscale 在直连失效后重新探测 UDP 路径。官方 DERP 仅协助发现和打洞，数据限直连或经指定且已获授权的 MyPC 节点中继。连不上时可改用 CrossDesk 原生 ID。\n\n安卓可从设备列表直接发起连接，并检查内置 VPN 是否就绪。桌面端改进组网状态、登录切换和连接失败提示。"
 }
