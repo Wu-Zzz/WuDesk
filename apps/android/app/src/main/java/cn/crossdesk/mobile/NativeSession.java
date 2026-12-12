@@ -226,10 +226,35 @@ final class NativeSession implements AutoCloseable {
             String ip = MeshStatus.overlayIp(remote);
             if (!ip.isEmpty()) {
                 new Thread(() -> {
-                    if (!closed) meshHint = MeshStatus.checkPeer(provider, ip);
+                    // Do not leak a dial to another VPN while Android is switching networks.
+                    for (int attempt = 0; attempt < 6 && !closed; attempt++) {
+                        if (ownsActiveVpn()) {
+                            startTransport();
+                            if (!closed) meshHint = MeshStatus.checkPeer(provider, ip);
+                            return;
+                        }
+                        android.os.SystemClock.sleep(300);
+                    }
+                    if (!closed) fail(DirectFailure.describe(context, remote, "WD-IP-MESH_UNAVAILABLE"));
                 }, "WuDesk peer discovery").start();
+                return;
             }
         }
+        startTransport();
+    }
+
+    private boolean ownsActiveVpn() {
+        try {
+            if (android.net.VpnService.prepare(context) != null) return false;
+            android.net.ConnectivityManager manager = context.getSystemService(android.net.ConnectivityManager.class);
+            android.net.NetworkCapabilities caps = manager.getNetworkCapabilities(manager.getActiveNetwork());
+            return caps != null && caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN);
+        } catch (RuntimeException unavailable) {
+            return false;
+        }
+    }
+
+    private void startTransport() {
         execute(() -> {
             try {
                 boolean controllerOnly = !remote.isEmpty();

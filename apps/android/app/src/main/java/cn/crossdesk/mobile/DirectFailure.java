@@ -8,8 +8,16 @@ import android.net.NetworkCapabilities;
 final class DirectFailure {
     private DirectFailure() {}
 
+    static boolean offerId(String message) {
+        return message.contains("\nWD-IP-MESH_UNAVAILABLE") || message.contains("\nWD-IP-DIAL_TIMEOUT") ||
+               message.contains("\nWD-IP-DIAL_FAILED") || message.contains("\nWD-IP-SESSION_TIMEOUT") ||
+               message.contains("\nWD-IP-NETWORK_CHANGED") || message.contains("\nWD-IP-MEDIA_PATH") ||
+               message.contains("\nWD-IP-HEARTBEAT") || message.contains("\nWD-IP-DISCONNECTED");
+    }
+
     static String describe(Context context, String target, String code) {
         String reason = switch (code) {
+            case "WD-IP-MESH_UNAVAILABLE" -> "请先连接 WuDesk 内置 Tailscale，或改用设备 ID。";
             case "WD-IP-SESSION_TIMEOUT" -> "建立远控连接超时，请检查对端运行状态和网络。";
             case "WD-IP-DIAL_TIMEOUT" -> "连接电脑的直连端口超时，尚未发送密码。";
             case "WD-IP-DIAL_FAILED" -> "未能建立安全连接，请检查电脑的 IP 直连开关、端口和防火墙。";

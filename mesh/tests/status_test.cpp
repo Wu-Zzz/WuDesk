@@ -2,6 +2,9 @@
 #include <cassert>
 int main() {
     using namespace mesh;
+    assert(transport_failure("ConnectionFailed: unreachable"));
+    for (auto e : {"InvalidCredentials","FingerprintMissing","HostKeyChanged","Busy","InvalidCertificate"})
+        assert(!transport_failure(e));
     assert(probe_timed_out(1, "ping timed out\nno reply"));
     assert(!probe_timed_out(1, "pong from peer via DERP(hkg)\nping timed out"));
     assert(!probe_timed_out(0, "ping timed out\npong from peer"));

@@ -24,6 +24,16 @@ inline bool use_system_tailscale() {
 #endif
 }
 
+// An independent system service has its own DERP policy. It cannot enforce
+// the embedded transport's data restrictions for a new WuDesk connection.
+inline bool external_provider() {
+#ifdef _WIN32
+    return !WindowsSession::owns_service();
+#else
+    return use_system_tailscale();
+#endif
+}
+
 inline std::string cli_path() {
 #ifdef _WIN32
     const auto base = SDL_GetBasePath();

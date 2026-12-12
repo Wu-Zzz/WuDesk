@@ -19,7 +19,7 @@ WuDesk 把 CrossDesk 远程桌面和 Tailscale 组网装在同一个客户端里
 ## 连接方式
 
 - **ID 连接**：输入对方的 9 位 ID。由 CrossDesk 原生连接流程根据网络条件和中继设置选择局域网直连、打洞直连或 TURN 中继。
-- **IP 连接**：直接连接输入的 IP 或域名。选择 Tailscale 设备时，使用它的组网 IP，底层直连或中继由 Tailscale 管理。
+- **IP 连接**：直接连接输入的 IP 或域名。选择 Tailscale 设备时，使用它的组网 IP，内置服务优先尝试 UDP 直连，断开后重新打洞，仅允许构建时指定的 Peer Relay 转发数据。DERP 只用于发现和协商。网络失败时可选「改用 ID 连接」，按原版流程选择或输入设备 ID。
 
 这两种入口互不切换。升级后不再读取旧版手动关联的备用地址。最近连接、保存的密码和证书校验仍按各自的目标使用。
 
@@ -27,7 +27,7 @@ WuDesk 把 CrossDesk 远程桌面和 Tailscale 组网装在同一个客户端里
 
 1. 在被控电脑上启动 WuDesk 或 CrossDesk，开启 **IP 直连**，记下直连端口和密码。默认端口为 `52888`。
 2. 在两端登录同一 Tailscale 网络。桌面端打开 **Tailscale 设备**；安卓端从首页打开 **Tailscale**，点设备旁的 **连接**。首次连接时核对设备指纹，输入被控端的直连密码。
-3. 如果两台电脑上独立安装的 Tailscale 已经互通，直接选 **通过 IP 添加**，输入对方的 Tailscale IP 和直连端口即可。Mac 默认用内置 Tailscale。已连接系统 Tailscale VPN 时复用现有连接；断开该 VPN 后约 15 秒内切回内置服务。独立 App 可以保留，内置服务使用自己的登录身份和地址。Windows 复用已有的 Tailscale 服务。
+3. 如果两台电脑上独立安装的 Tailscale 已经互通，直接选 **通过 IP 添加**，输入对方的 Tailscale IP 和直连端口即可。Mac 默认用内置 Tailscale。使用内置策略前请断开系统 Tailscale VPN，等待约 15 秒让内置服务启动。独立 App 可以保留，内置服务使用自己的登录身份和地址。Windows 如已装独立 Tailscale 服务，WuDesk 会保留其配置，并提示改用 ID 连接。
 
 ## 无人值守与网络
 

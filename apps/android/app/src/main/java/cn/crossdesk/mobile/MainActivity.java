@@ -387,7 +387,17 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if(pendingConnectionMessage.isEmpty()||!foreground||isFinishing()||isDestroyed())return;
         if(connectionDialog!=null)connectionDialog.dismiss();
         final String message=pendingConnectionMessage;
-        connectionDialog=new AlertDialog.Builder(this).setTitle(L10n.tr("连接提示")).setMessage(message)
+        AlertDialog.Builder failure = new AlertDialog.Builder(this);
+        if (!MeshStatus.overlayIp(connectedRemote).isEmpty() && DirectFailure.offerId(message)) {
+            failure.setNegativeButton("改用 ID 连接", (dialog, which) -> {
+                if (session != null || !"home".equals(page)) return;
+                remote.setText("");
+                remote.setHint(L10n.tr("请输入设备 ID、IP 或域名"));
+                remote.requestFocus();
+                ensureSignaling();
+            });
+        }
+        connectionDialog=failure.setTitle(L10n.tr("连接提示")).setMessage(message)
                 .setNeutralButton(L10n.tr("复制最近故障信息"),null).setPositiveButton(L10n.tr("确定"),null).create();
         connectionDialog.setOnDismissListener(dialog->connectionDialog=null);
         pendingConnectionMessage="";connectionDialog.show();

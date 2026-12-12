@@ -33,11 +33,6 @@ public:
 
     bool active() const { return process_ && WaitForSingleObject(process_, 0) == WAIT_TIMEOUT; }
 
-private:
-    HANDLE job_ = nullptr;
-    HANDLE process_ = nullptr;
-    std::chrono::steady_clock::time_point next_{};
-
     static bool owns_service() {
         wchar_t program_files[MAX_PATH];
         const auto length = GetEnvironmentVariableW(L"ProgramW6432", program_files, MAX_PATH);
@@ -53,6 +48,11 @@ private:
         const auto expected = std::wstring(program_files) + L"\\CrossDeskMesh\\Network\\tailscaled.exe";
         return _wcsicmp(path.c_str(), expected.c_str()) == 0;
     }
+
+private:
+    HANDLE job_ = nullptr;
+    HANDLE process_ = nullptr;
+    std::chrono::steady_clock::time_point next_{};
 
     bool start() {
         std::vector<wchar_t> path(32768);

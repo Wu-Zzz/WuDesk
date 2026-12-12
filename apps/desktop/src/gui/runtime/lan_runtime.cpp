@@ -2,6 +2,7 @@
 
 #include <display_stream_id.h>
 
+#include "../../network/lan/overlay_ipv4.h"
 #include "rd_log.h"
 #ifdef _WIN32
 #include "platform/windows/service/unattended_config.h"
@@ -180,8 +181,17 @@ void GuiRuntime::InitializeLan() {
     if (session->incoming) {
       std::unique_lock lock(remote_sessions_mutex_);
       lan_controllers_.erase(session->key);
-    } else if (auto props = FindRemoteSession(session->key))
+    } else if (auto props = FindRemoteSession(session->key)) {
+      const auto& error = session->error;
+      if (!stopping_ && !lan_stopping_ && !props->wall_managed_ && !props->closing_ &&
+          session != lan_connecting_ && session->closed_from >= lan::Session::Preparing &&
+          mesh::overlay_ipv4(session->target.address) &&
+          (error == "InterfaceRemoved" || error == "HeartbeatTimeout" ||
+           error == "ConnectionClosed" || error == "IceConnectionTimeout" ||
+           error == "Timeout" || error == "SignalSendFailed"))
+        mesh_disconnect_pending_ = true;
       CloseRemoteSession(props);
+    }
   };
   try {
     lan_ = std::make_unique<lan::SessionManager>(

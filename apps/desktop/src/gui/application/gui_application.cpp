@@ -2722,6 +2722,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     try {
       const auto [address, port] = lan::ParseEndpoint(Trim(std::string(endpoint)));
       if (!LanAvailable()) return UiText(lan_error_.empty() ? "Busy" : lan_error_);
+      main->set_mesh_path_failed(false);
       lan_expected_key_.clear();
       lan_saved_password_ = false;
       main->set_lan_key_change("");
@@ -2766,6 +2767,15 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
                               slint::SharedString port,
                               slint::SharedString password, bool remember, bool view_only) {
     try {
+      main->set_mesh_path_failed(false);
+      if (mesh::overlay_ipv4(std::string(address)) && mesh::external_provider()) {
+        main->set_mesh_path_failed(true);
+        main->set_lan_access_password("");
+        lan_saved_password_ = false;
+        lan_error_ = "MeshUnmanaged";
+        main->set_lan_message(UiText(lan_error_));
+        return;
+      }
       ConnectLan(std::string(address), lan::ParsePort(std::string(port)),
                  std::string(password), remember,
                  {main->get_gallery_mode(), view_only});
@@ -3788,12 +3798,15 @@ void GuiApplication::Tick() {
         lan_saved_password_ = false;
         lan_error_ = "HostKeyChanged";
       } else if (!lan_dialog->get_gallery_mode() &&
-                 lan_connecting_->closed_from == lan::Session::Connecting &&
-                 (lan_connecting_->error == "Timeout" || lan_connecting_->error == "ConnectionTimeout" ||
-                  lan_connecting_->error.rfind("ConnectionFailed", 0) == 0) &&
-                 ui_->mesh_client.probe_timed_out &&
-                 ui_->mesh_client.probe_ip == lan_connecting_->target.address) {
-        lan_error_ = "MeshPeerUnreachable";
+                 mesh::overlay_ipv4(lan_connecting_->target.address) &&
+                 (lan_connecting_->closed_from == lan::Session::Connecting ||
+                  lan_connecting_->closed_from == lan::Session::Negotiating) &&
+                 mesh::transport_failure(lan_connecting_->error)) {
+        lan_dialog->set_mesh_path_failed(true);
+        if (lan_connecting_->closed_from == lan::Session::Connecting &&
+            ui_->mesh_client.probe_timed_out &&
+            ui_->mesh_client.probe_ip == lan_connecting_->target.address)
+          lan_error_ = "MeshPeerUnreachable";
       }
       if (!lan_dialog->get_gallery_mode()) ui_->mesh_client.cancel_probe();
       lan_connecting_.reset();
@@ -5007,6 +5020,12 @@ void GuiApplication::SyncMainWindow() {
     main->set_release_name(UiText(release_name_));
     main->set_release_date(UiText(release_date_));
     main->set_settings_session_active(HasActiveSession());
+  }
+  if (mesh_disconnect_pending_ && !ui_->main->get_lan_open() &&
+      !ui_->main->get_connection_dialog_open() && !ui_->main->get_connection_pending() &&
+      ui_->main->get_offline_warning().empty() && !show_offline_warning_window_) {
+    mesh_disconnect_pending_ = false;
+    ui_->main->set_offline_warning("MeshPathLost");
   }
   if (show_offline_warning_window_) {
     ui_->main->set_offline_warning(UiText(offline_warning_text_));

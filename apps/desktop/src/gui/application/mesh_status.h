@@ -37,7 +37,11 @@ struct Status {
               (!have_node_key && !control_unreachable && delayed)));
     }
 };
-// A home DERP region or a failed probe cannot establish a media path.
+inline bool transport_failure(std::string_view error) {
+    return error == "Timeout" || error == "ConnectionTimeout" || error == "IceConnectionTimeout" ||
+           error == "DirectPortUnreachable" || error == "ConnectionFailed" ||
+           error.rfind("ConnectionFailed: ", 0) == 0 || error == "InterfaceRemoved";
+}
 inline bool probe_timed_out(int code, std::string_view output) {
     return code != 0 && output.find("timed out") != output.npos &&
            output.find("pong from") == output.npos;

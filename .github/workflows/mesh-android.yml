@@ -49,6 +49,10 @@ jobs:
       - name: Install Android SDK
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'ndk;23.1.7779620'
+      - name: Configure Tailscale discovery and peer relay
+        env:
+          WUDESK_RELAY_SHA256: ${{ vars.WUDESK_RELAY_SHA256 }}
+        run: python3 mesh/transport/policy.py --android upstream/tailscale
       - name: Compile Tailscale ARM64
         working-directory: upstream/tailscale
         run: make libtailscale version GOMOBILE_TARGET=android/arm64
@@ -82,6 +86,8 @@ jobs:
           grep -F 'com.tailscale.ipn.MainActivity' /tmp/components
           unzip -Z1 "$apk" > /tmp/apk-files
           grep -Fx 'lib/arm64-v8a/libgojni.so' /tmp/apk-files
+          unzip -p "$apk" lib/arm64-v8a/libgojni.so > "$RUNNER_TEMP/wudesk-go.so"
+          grep -aFq 'wudesk-path-recovery' "$RUNNER_TEMP/wudesk-go.so"
           unzip -Z1 upstream/native.apk | sed -n '/^lib\/arm64-v8a\/.*\.so$/p' > /tmp/native-libs
           while read -r lib; do grep -Fx "$lib" /tmp/apk-files; done < /tmp/native-libs
           cd dist && sha256sum *.apk > SHA256SUMS
