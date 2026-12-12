@@ -33,9 +33,9 @@ jobs:
       - name: Start disposable Android emulator
         shell: pwsh
         run: |
-          sdkmanager 'platform-tools' 'emulator' 'platforms;android-35' 'build-tools;35.0.0' 'system-images;android-27;default;arm64-v8a'
+          sdkmanager 'platform-tools' 'emulator' 'platforms;android-35' 'build-tools;35.0.0' 'system-images;android-26;default;arm64-v8a'
           if ($LASTEXITCODE) {throw 'Android SDK install failed'}
-          'no' | avdmanager create avd -n TestPhone -k 'system-images;android-27;default;arm64-v8a' --force
+          'no' | avdmanager create avd -n TestPhone -k 'system-images;android-26;default;arm64-v8a' --force
           if ($LASTEXITCODE) {throw 'AVD creation failed'}
           curl.exe -fsSL --retry 3 -o "$env:RUNNER_TEMP\avd.zip" https://dl.google.com/android/repository/emulator-windows_x64-7196367.zip
           if ($LASTEXITCODE) {throw 'AVD engine download failed'}
@@ -79,10 +79,11 @@ jobs:
         run: |
           Get-Content "$env:USERPROFILE\.android\avd\TestPhone.ini"
           Get-Content "$env:USERPROFILE\.android\avd\TestPhone.avd\config.ini" | Select-String 'abi.type|image.sysdir.1|hw.cpu.arch'
+          $env:QEMU_AUDIO_DRV="none"
           adb start-server
           $emulator = "$env:ANDROID_HOME\emulator\emulator.exe"
           $env:ANDROID_I_WANT_MY_TCG="yes"
-          $avdProc = Start-Process -PassThru $emulator -ArgumentList '@TestPhone -partition-size 2047 -memory 2048 -cores 2 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel off -skin 320x480 -feature -Vulkan -show-kernel -verbose' -RedirectStandardOutput "$env:RUNNER_TEMP\emu.log" -RedirectStandardError "$env:RUNNER_TEMP\emu-err.log"
+          $avdProc = Start-Process -PassThru $emulator -ArgumentList '@TestPhone -partition-size 2047 -memory 2048 -cores 4 -no-window -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel off -skin 320x480 -feature -Vulkan -show-kernel' -RedirectStandardOutput "$env:RUNNER_TEMP\emu.log" -RedirectStandardError "$env:RUNNER_TEMP\emu-err.log"
           Start-Sleep 45
           if ($avdProc.HasExited) {Write-Host "exit code $($avdProc.ExitCode)"}
           adb devices
@@ -94,6 +95,10 @@ jobs:
             if ($avdProc.HasExited) {throw "Emulator stopped at $i, exit $($avdProc.ExitCode)"}
             if ($i % 12 -eq 0) { adb devices; Get-Process 'qemu*' | Select-Object Name,CPU,WorkingSet }
             if (!(Get-Process 'qemu*' -ErrorAction SilentlyContinue)) {throw 'Emulator exited while booting'}
+            if ($i % 10 -eq 0 -and $i -gt 25) {
+              $restarts=(Get-Content "$env:RUNNER_TEMP\emu.log" -Tail 100 | Select-String "audio-hal.*killed by signal").Count
+              if ($restarts -ge 4) {throw 'Android audio services could not boot'}
+            }
             if ((adb shell getprop sys.boot_completed 2>$null) -match '^1') {break}
             Start-Sleep 4
           }
