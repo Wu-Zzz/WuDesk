@@ -79,7 +79,7 @@ jobs:
           adb start-server
           $emulator = "$env:ANDROID_HOME\emulator\emulator.exe"
           $env:ANDROID_I_WANT_MY_TCG="yes"
-          $avdProc = Start-Process -PassThru $emulator -ArgumentList '@TestPhone -memory 2048 -cores 1 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel off -skin 480x800 -feature -Vulkan -show-kernel -qemu -serial file:guest-kernel.txt' -RedirectStandardOutput "$env:RUNNER_TEMP\emu.log" -RedirectStandardError "$env:RUNNER_TEMP\emu-err.log"
+          $avdProc = Start-Process -PassThru $emulator -ArgumentList '@TestPhone -memory 3072 -cores 4 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel off -skin 360x640 -feature -Vulkan -show-kernel -qemu -serial file:guest-kernel.txt' -RedirectStandardOutput "$env:RUNNER_TEMP\emu.log" -RedirectStandardError "$env:RUNNER_TEMP\emu-err.log"
           Start-Sleep 45
           if ($avdProc.HasExited) {Write-Host "exit code $($avdProc.ExitCode)"}
           adb devices
@@ -98,6 +98,7 @@ jobs:
           adb shell getprop ro.product.cpu.abilist
           adb shell getprop sys.boot_completed
           if ((adb shell getprop ro.product.cpu.abilist) -notmatch 'arm64-v8a') {throw 'ARM64 translation missing'}
+          adb shell service check package
           python -u mesh/tests/android_windows/accept.py
       - name: Report emulator state
         if: failure()
@@ -105,6 +106,7 @@ jobs:
         run: |
           Get-Process 'qemu*' -ErrorAction SilentlyContinue | Select-Object Name,CPU,WorkingSet
           Get-Content "$env:RUNNER_TEMP\emu.log" -Tail 60 -ErrorAction SilentlyContinue
+          adb logcat -b events -d -t 1500 | Select-String -Pattern 'am_crash|am_anr|watchdog' | Select-Object -Last 6
           Get-Content guest-kernel.txt -Tail 10 -ErrorAction SilentlyContinue
           Get-WinEvent -FilterHashtable @{LogName='Application';Id=1000} -MaxEvents 6 -ErrorAction SilentlyContinue | Where-Object Message -like '*qemu*' | Select-Object Message
           Get-Content "$env:RUNNER_TEMP\emu-err.log" -Tail 10 -ErrorAction SilentlyContinue

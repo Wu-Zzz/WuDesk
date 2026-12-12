@@ -93,23 +93,6 @@ def sign(apk,out):
     run('java','-jar',bt/'lib/apksigner.jar','sign','--ks','disposable.p12','--ks-pass','pass:android','--out',out,apk)
 def main():
     ctypes.windll.user32.SetProcessDPIAware()
-    assert adb('shell','getprop','ro.kernel.qemu').strip()=='1'
-    run('keytool','-genkeypair','-keystore','disposable.p12','-alias','qa','-keyalg','RSA','-validity','1','-storepass','android','-dname','CN=Ephemeral')
-    Path('classes').mkdir()
-    run('javac','-proc:none','-encoding','UTF-8','-source','8','-target','8','-classpath',android,'-d','classes',here/'NotificationProbe.java')
-    run(bt/'d8.bat','--lib',android,'--min-api','26','--output','.',*Path('classes').rglob('*.class'))
-    run(bt/'aapt2.exe','link','-I',android,'--manifest',here/'AndroidManifest.xml','-o','probe.apk')
-    with zipfile.ZipFile('probe.apk','a') as z:z.write('classes.dex')
-    sign('probe.apk','test.apk')
-    sign('bundle/WuDesk-Android-arm64-unsigned.apk','client.apk')
-    for apk in ('client.apk','test.apk'):
-        print('Installing',apk,flush=True)
-        result=run('adb','install','--no-incremental','--no-streaming',apk,timeout=585)
-        print('Installed',apk,flush=True)
-        assert 'Success' in result,result[-150:]
-    package='io.github.wuzzz.crossdeskmesh'
-    adb('shell','appops','set',package,'ACTIVATE_VPN','allow')
-    adb('shell','settings','put','system','screen_off_timeout','1800000')
     app=Path(os.environ['ProgramFiles'])/'WuDesk'
     cache=Path(os.environ['LOCALAPPDATA'])/'WuDesk/cache'
     cache.mkdir(parents=True,exist_ok=True)
@@ -118,7 +101,7 @@ def main():
     time.sleep(2)
     assert control.poll() is None
     ports=run('powershell','-NoProfile','-Command',f'(Get-NetTCPConnection -State Listen -OwningProcess {control.pid}).LocalPort').split()
-    for port in ports:adb('reverse','tcp:'+port,'tcp:'+port)
+
     cli=app/'mesh-cli.exe'
     run(cli,'up','--login-server=http://127.0.0.1:17981','--accept-dns=false','--timeout=30s')
     host=subprocess.Popen([app/'WuDesk.exe'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
@@ -129,6 +112,37 @@ def main():
     assert ip.startswith('100.64.')
     code=get_local_test_code()
     print('Disposable Windows host ready on the isolated tailnet',flush=True)
+    assert adb('shell','getprop','ro.kernel.qemu').strip()=='1'
+    package='io.github.wuzzz.crossdeskmesh'
+    run('keytool','-genkeypair','-keystore','disposable.p12','-alias','qa','-keyalg','RSA','-validity','1','-storepass','android','-dname','CN=Ephemeral')
+    Path('classes').mkdir()
+    run('javac','-proc:none','-encoding','UTF-8','-source','8','-target','8','-classpath',android,'-d','classes',here/'NotificationProbe.java')
+    run(bt/'d8.bat','--lib',android,'--min-api','26','--output','.',*Path('classes').rglob('*.class'))
+    run(bt/'aapt2.exe','link','-I',android,'--manifest',here/'AndroidManifest.xml','-o','probe.apk')
+    with zipfile.ZipFile('probe.apk','a') as z:z.write('classes.dex')
+    sign('probe.apk','test.apk')
+    sign('bundle/WuDesk-Android-arm64-unsigned.apk','client.apk')
+    for apk in ('client.apk','test.apk'):
+        print('Installing',apk,flush=True)
+        remote='/data/local/tmp/'+apk
+        run('adb','push','-Z',apk,remote,timeout=480)
+        for i in range(4):
+            try:
+                until(lambda: 'not found' not in adb('shell','service','check','package') and 'found' in adb('shell','service','check','activity'),200)
+                result=run('adb','shell','pm','install','-r',remote,timeout=440)
+                if 'Success' in result: break
+                print(result[-160:])
+            except Exception as err:
+                print('Package service not ready',str(err)[-130:],flush=True)
+                time.sleep(12)
+        else: raise RuntimeError('package service did not finish installation')
+        print('Installed',apk,flush=True)
+        assert 'Success' in result,result[-150:]
+    package='io.github.wuzzz.crossdeskmesh'
+    adb('shell','appops','set',package,'ACTIVATE_VPN','allow')
+    adb('shell','settings','put','system','screen_off_timeout','1800000')
+    code=get_local_test_code()
+    for port in ports:adb('reverse','tcp:'+port,'tcp:'+port)
     adb('logcat','-c')
     probe=subprocess.Popen(['adb','shell','am','instrument','-w','-e','peer',ip,'-e','testCode',code,'test.wudesk.notification/.NotificationProbe'],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
     def ready():
@@ -138,7 +152,7 @@ def main():
             print('Crash indicators',re.findall(r'(?:[a-zA-Z0-9_.]+Exception|[a-zA-Z0-9_.]+Error|Fatal signal [0-9]+)',logs)[-8:])
             raise RuntimeError('Android test failed: '+log[-200:])
         return re.search(r'\bREADY [1-9][0-9]{2,}\b',log)
-    until(ready,300)
+    until(ready,420)
     print('Connected, VPN running, video decoder has frames',flush=True)
     verify_touch()
     peers=json.loads(run(cli,'status','--json'))['Peer']
