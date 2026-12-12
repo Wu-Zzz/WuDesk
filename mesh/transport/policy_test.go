@@ -1,0 +1,141 @@
+package magicsock
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"fmt"
+	"github.com/tailscale/wireguard-go/tun/tuntest"
+	"net/netip"
+	"testing"
+	"time"
+
+	"tailscale.com/tailcfg"
+	"tailscale.com/tstime/mono"
+	"tailscale.com/types/key"
+)
+
+func TestWuDeskNoDERPPayload(t *testing.T) {
+	c := &Conn{logf: t.Logf}
+	buf := []byte{4, 0, 0, 0, 1, 2, 3, 4}
+	k := key.NewNode().Public()
+	if ok, err := c.SendDERPPacketTo(k, 20, buf); ok || err != nil {
+		t.Fatal("DERP data must be dropped before creating a write channel")
+	}
+	dm := derpReadResult{regionID: 20, src: k, n: len(buf), copyBuf: func(b []byte) int { return copy(b, buf) }}
+	c.onDERPRecv = func(tailcfg.DERPRegionID, key.NodePublic, []byte) bool {
+		t.Fatal("payload reached receive handler")
+		return false
+	}
+	if n, ep := c.processDERPReadResult(dm, make([]byte, 128)); n != 0 || ep != nil {
+		t.Fatal("DERP payload reached WireGuard")
+	}
+}
+
+func TestWuDeskRelayIdentity(t *testing.T) {
+	pin := fmt.Sprintf("%x", sha256.Sum256([]byte("stable-host")))
+	if !wuPinnedRelay("stable-host", pin) || wuPinnedRelay("same-name", pin) || wuPinnedRelay("", pin) || wuPinnedRelay("stable-host", "") {
+		t.Fatal("relay pin mismatch")
+	}
+	c := &Conn{logf: t.Logf}
+	ep := &endpoint{c: c}
+	r := &c.relayManager
+	a := epAddr{ap: netip.MustParseAddrPort("192.0.2.4:40000")}
+	if !c.wuPathAllowed(a) {
+		t.Fatal("direct path rejected")
+	}
+	a.vni.Set(19)
+	k := key.NewNode().Public()
+	bad := key.NewNode().Public()
+	r.wuAllowed.Store(&k)
+	if c.wuPathAllowed(a) {
+		t.Fatal("unverified incoming relay")
+	}
+	ep.setBestAddrLocked(addrQuality{epAddr: a, wuRelay: bad})
+	if c.wuPathAllowed(a) {
+		t.Fatal("wrong relay accepted")
+	}
+	ep.setBestAddrLocked(addrQuality{epAddr: a, wuRelay: k})
+	if !c.wuPathAllowed(a) {
+		t.Fatal("approved path missing")
+	}
+	r.wuAllowed.Store(nil)
+	if c.wuPathAllowed(a) {
+		t.Fatal("revoked path still allowed")
+	}
+	r.wuAllowed.Store(&k)
+	ep.clearBestAddrLocked()
+	if c.wuPathAllowed(a) {
+		t.Fatal("reset left a stale mapping")
+	}
+}
+
+func TestWuDeskPathRefresh(t *testing.T) {
+	now := mono.Now()
+	de := &endpoint{}
+	de.disco.Store(&endpointDisco{})
+	de.bestAddr.ap = netip.MustParseAddrPort("192.0.2.1:41641")
+	de.trustBestAddrUntil = now.Add(time.Second)
+	if de.wuRefreshDueLocked(now) {
+		t.Fatal("healthy direct session was reprobed")
+	}
+	if !de.wuRefreshDueLocked(now.Add(2*time.Second)) || de.wuRefreshDueLocked(now.Add(3*time.Second)) ||
+		!de.wuRefreshDueLocked(now.Add(7*time.Second)) {
+		t.Fatal("retry timing")
+	}
+}
+
+// Force both UDP ports to change on an already established pair. No explicit
+// restun call here: the active transport must publish the new addresses itself.
+func TestWuDeskRePunch(t *testing.T) {
+	ln := localhostListener{}
+	dm, cleanup := runDERPAndStun(t, t.Logf, ln, netip.MustParseAddr("127.0.0.1"))
+	defer cleanup()
+	a := newMagicStack(t, t.Logf, ln, dm)
+	defer a.Close()
+	b := newMagicStack(t, t.Logf, ln, dm)
+	defer b.Close()
+	stop := meshStacks(t.Logf, nil, a, b)
+	defer stop()
+	exchange := func() {
+		t.Helper()
+		pkt := tuntest.Ping(b.IP(), a.IP())
+		deadline := time.After(17 * time.Second)
+		for {
+			select {
+			case a.tun.Outbound <- pkt:
+			case <-deadline:
+				t.Fatal("sender stalled")
+			}
+			select {
+			case data := <-b.tun.Inbound:
+				if !bytes.Equal(data, pkt) {
+					t.Fatal("unexpected packet")
+				}
+				return
+			case <-time.After(250 * time.Millisecond):
+			case <-deadline:
+				t.Fatal("no delivery over recovered path")
+			}
+		}
+	}
+	exchange()
+	mustDirect(t, t.Logf, a, b)
+	for _, s := range []*magicStack{a, b} {
+		old := s.conn.LocalPort()
+		if err := s.conn.rebind(dropCurrentPort); err != nil {
+			t.Fatal(err)
+		}
+		if s.conn.LocalPort() == old {
+			t.Fatal("UDP port did not rotate")
+		}
+		s.conn.resetEndpointStates()
+	}
+	exchange()
+	mustDirect(t, t.Logf, a, b)
+	mustDirect(t, t.Logf, b, a)
+	for _, s := range []*magicStack{a, b} {
+		if s.conn.metrics.inboundPacketsDERPTotal.Value() != 0 || s.conn.metrics.outboundPacketsDERPTotal.Value() != 0 {
+			t.Fatal("data reached DERP")
+		}
+	}
+}

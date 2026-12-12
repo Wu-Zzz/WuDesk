@@ -863,7 +863,7 @@ void SessionManager::Tick() {
   }
   auto retry_dial = [&](const SessionPtr& s, const std::string& reason) {
     if (!controller_peer_ || stopping_ || !RetryMobileDial(*s, reason)) return false;
-    s->dial_retried = true;
+    ++s->dial_retries;
     s->retry_dial_at = Clock::now() + std::chrono::milliseconds(750);
     transport_.Close(s->channel);
     return true;

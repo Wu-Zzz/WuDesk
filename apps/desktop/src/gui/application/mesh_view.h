@@ -10,7 +10,6 @@ void refresh(Client& client, Window& view) {
 #ifdef _WIN32
     client.session.maintain();
 #endif
-    view.set_mesh_system(client.system);
     auto replace_peers = [&](const std::vector<Peer>& peers) {
         if (client.displayed == peers) return;
         auto model = std::make_shared<slint::VectorModel<crossdesk::ui::MeshPeer>>();
@@ -26,11 +25,40 @@ void refresh(Client& client, Window& view) {
         view.set_mesh_peers(model);
         client.displayed = peers;
     };
+    if (const auto result = client.probe.poll()) {
+        client.probe_timed_out = mesh::probe_timed_out(result->code, result->output);
+    }
+#ifdef __APPLE__
+    // Cancel work owned by the previous provider before polling any result.
+    // A delayed AuthURL must never reopen an old account after a VPN switch.
+    if (now >= client.next_provider_check &&
+        (view.get_mesh_panel_open() || client.login.active() || client.status.active() ||
+         client.probe.active() || now < client.watch_path_until)) {
+        client.next_provider_check = now + milliseconds(500);
+        const bool system = use_system_tailscale();
+        if (client.system != system) {
+            client.next = {};
+            client.login.cancel();
+            client.status.cancel();
+            client.cancel_probe();
+            client.system = system;
+            client.open_browser = false;
+            client.pending_url.clear();
+            client.login_failed = false;
+            client.initializing_since = {};
+            replace_peers({});
+            view.set_mesh_can_login(false);
+            view.set_mesh_status("正在刷新 Tailscale 设备…");
+        }
+        view.set_mesh_source(system ? "系统 Tailscale VPN · " : "WuDesk 内置 · ");
+    }
+#endif
     auto unavailable = [&] {
         client.initializing_since = {};
         replace_peers({});
         view.set_mesh_status("Tailscale 服务不可用，请检查服务是否正在运行。");
-        view.set_mesh_can_login(client.system);
+        if (client.system) view.set_mesh_status("请先断开系统 Tailscale VPN，WuDesk 将使用内置组网。");
+        view.set_mesh_can_login(false);
     };
     auto open_login = [&](const std::string& url) {
         if (!client.open_browser || url.empty()) return;
@@ -57,8 +85,7 @@ void refresh(Client& client, Window& view) {
             else if (client.initializing_since == steady_clock::time_point{}) client.initializing_since = now;
             const bool stalled = initializing && now - client.initializing_since >= seconds(12);
             const bool can_connect = st.can_connect(stalled);
-            view.set_mesh_can_login(!client.login.active() &&
-                (can_connect || (client.system && initializing && (stalled || st.control_unreachable))));
+            view.set_mesh_can_login(!client.system && !client.login.active() && can_connect);
             if (!can_connect && !client.login.active()) client.pending_url.clear();
             if (st.state == "Running") {
                 client.open_browser = false;
@@ -70,6 +97,8 @@ void refresh(Client& client, Window& view) {
                                    " 台设备 · " + std::to_string(online) + " 台报告在线";
                 view.set_mesh_status(slint::SharedString((st.control_unreachable
                     ? "控制服务器不可达，设备列表可能已过期" : label).c_str()));
+            } else if (client.system) {
+                view.set_mesh_status("请先断开系统 Tailscale VPN，WuDesk 将使用内置组网。");
             } else if (st.state == "NeedsMachineAuth") {
                 view.set_mesh_status("请在 Tailscale 管理台批准此设备。");
             } else if (can_connect || (initializing && client.login.active())) {
@@ -101,7 +130,6 @@ void refresh(Client& client, Window& view) {
     view.set_mesh_has_login_url(!client.pending_url.empty());
     if ((view.get_mesh_panel_open() || now < client.watch_path_until) && !client.status.active() && now >= client.next) {
         client.next = now + (client.login.active() ? seconds(1) : seconds(2));
-        client.system = use_system_tailscale();
         if (!client.status.start(false)) unavailable();
     }
 }

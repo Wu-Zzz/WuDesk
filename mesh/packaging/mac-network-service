@@ -2,7 +2,9 @@
 # Supervise only our bundled process. launchd owns the process group.
 set -eu
 bin=/Library/PrivilegedHelperTools/CrossDeskMesh
-official=/Applications/Tailscale.app/Contents/MacOS/Tailscale
+# Only yield to an active official VPN. A dormant installation needs no tunnel.
+marker=/var/run/local.crossdesk.mesh-system-vpn
+umask 022
 pid=
 operator_set=false
 stop_node() {
@@ -12,12 +14,20 @@ stop_node() {
         pid=
     fi
 }
-trap 'stop_node; exit 0' TERM INT
+trap 'stop_node; /bin/rm -f "$marker"; exit 0' TERM INT
 while :; do
-    if [ -f "$official" ] && [ -x "$official" ]; then
+    if ! services=$(LC_ALL=C /usr/sbin/scutil --nc list); then
+        sleep 2
+        continue
+    fi
+    if printf '%s\n' "$services" | /usr/bin/awk '
+        /\[VPN:io\.tailscale\.ipn\.(macsys|macos)\]/ && !/^[*[:space:]]*\(Disconnected\)/ { active=1 }
+        END { exit !active }'; then
         stop_node
+        [ -f "$marker" ] || : > "$marker"
         operator_set=false
     else
+        [ ! -f "$marker" ] || /bin/rm -f "$marker"
         if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
             if [ -n "$pid" ]; then wait "$pid" || :; fi
             "$bin/tailscaled" "$@" &

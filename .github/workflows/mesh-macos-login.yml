@@ -30,6 +30,8 @@ jobs:
           path: bundle
           run-id: ${{ inputs.run_id }}
           github-token: ${{ github.token }}
+      - name: Verify provider transitions
+        run: python3 mesh/tests/mac_provider_test.py
       - name: Install integrated app
         run: |
           test "$(uname -m)" = arm64
@@ -42,7 +44,7 @@ jobs:
           xcodegen generate
           xcodebuild test -project MeshLoginTest.xcodeproj -scheme MeshLoginTest \
             -destination 'platform=macOS,arch=arm64' -parallel-testing-enabled NO
-      - name: Exercise the installed app with a simulated official CLI and changing peer list
+      - name: Exercise the installed app with a dormant official app and a changing bundled peer list
         working-directory: mesh/tests/macos-login
         run: |
           set -eu
@@ -54,16 +56,21 @@ jobs:
           command -v xcodegen || brew install xcodegen
           test ! -e /Applications/Tailscale.app
           sudo mkdir -p /Applications/Tailscale.app/Contents/MacOS
-          cli=/Applications/Tailscale.app/Contents/MacOS/Tailscale
+          system_cli=/Applications/Tailscale.app/Contents/MacOS/Tailscale
+          sudo install -m 755 /usr/bin/false "$system_cli"
+          cli=/Library/PrivilegedHelperTools/CrossDeskMesh/tailscale
+          sudo mv "$cli" "$cli.real"
+          trap 'sudo mv -f "$cli.real" "$cli"' EXIT
           sudo tee "$cli" >/dev/null <<'FIXTURE'
           #!/bin/sh
-          test "${TAILSCALE_BE_CLI:-}" = 1 || exit 1
-          test "$*" = "status --json" || exit 1
+          if [ "$*" != "--socket=/var/run/crossdesk-mesh.sock status --json" ] || [ "$(id -u)" = 0 ]; then
+            exec /Library/PrivilegedHelperTools/CrossDeskMesh/tailscale.real "$@"
+          fi
           count="$HOME/.wudesk-test-polls"
           n=$(cat "$count" 2>/dev/null || echo 0)
           echo "$((n + 1))" > "$count"
           case "$n" in
-            0|1|2) echo '{"BackendState":"NoState","Health":["fetch control key: timeout"]}'; exit 0 ;;
+            0|1|2) echo '{"BackendState":"NeedsLogin"}'; exit 0 ;;
             3|4|5) online=true; phase=initial; ts=0001-01-01T00:00:00Z ;;
             6|7|8) online=false; phase=recent; ts=$(date -u +%FT%TZ) ;;
             9|10|11) online=false; phase=offline; ts=0001-01-01T00:00:00Z ;;
@@ -73,8 +80,8 @@ jobs:
           FIXTURE
           sudo chmod 755 "$cli"
           daemon='^/Library/PrivilegedHelperTools/CrossDeskMesh/tailscaled( |$)'
-          for i in {1..30}; do pgrep -f "$daemon" >/dev/null || break; sleep 1; done
-          if pgrep -f "$daemon" >/dev/null; then echo "Two Tailscale providers active"; exit 1; fi
+          pgrep -f "$daemon" >/dev/null
+          test ! -e /var/run/local.crossdesk.mesh-system-vpn
           sudo launchctl print system/local.crossdesk.mesh >/dev/null
           mkdir -p "$HOME/.cache/WuDesk"
           version=$(plutil -extract CFBundleShortVersionString raw /Applications/WuDesk.app/Contents/Info.plist)
@@ -83,10 +90,4 @@ jobs:
           xcodegen generate
           xcodebuild test -project MeshLoginTest.xcodeproj -scheme MeshLoginTest \
             -destination 'platform=macOS,arch=arm64' -parallel-testing-enabled NO
-          # Removing only the test executable must restore the bundled node.
-          sudo rm "$cli"
-          for i in {1..30}; do
-            if sudo /Library/PrivilegedHelperTools/CrossDeskMesh/tailscale --socket=/var/run/crossdesk-mesh.sock status --json > "$RUNNER_TEMP/recovered.json"; then break; fi
-            sleep 1
-          done
-          python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["BackendState"] in ("Stopped","NeedsLogin","Running")' "$RUNNER_TEMP/recovered.json"
+          pgrep -f "$daemon" >/dev/null

@@ -100,6 +100,7 @@ jobs:
       - name: Build two components and package
         env:
           MACOSX_DEPLOYMENT_TARGET: '14.0'
+          WUDESK_RELAY_SHA256: ${{ vars.WUDESK_RELAY_SHA256 }}
         run: python mesh/build.py
       - name: Notarize the signed WuDesk installer
         if: runner.os == 'macOS' && inputs.sign_macos

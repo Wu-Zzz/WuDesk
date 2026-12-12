@@ -11,6 +11,11 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+if __package__:
+    from .transport.policy import relay_digest, render
+else:
+    from transport.policy import relay_digest, render
+
 MESH = Path(__file__).resolve().parent
 DESK = MESH.parent
 WORK = DESK / "build/mesh"
@@ -41,7 +46,16 @@ def daemon_route_sources(windows):
     # Only affect the bundled tailscaled. Keep proxy-assigned fake DNS addresses
     # on their original route. Reuse Tailscale's route-change invalidation.
     policy = Path("net/netns/wudesk_route.go")
-    mapping = {str((TS / policy).resolve()): str((MESH / "packaging" / policy.name).resolve())}
+    mapping = {}
+
+    def replace(path, target):
+        # Go may retain the logical PWD (/tmp) or resolve it (/private/tmp).
+        for name in {path.absolute(), path.resolve()}:
+            mapping[str(name)] = str(target.resolve())
+
+    replace(TS / policy, MESH / "packaging" / policy.name)
+    proxy = Path("net/tshttpproxy") / ("wudesk_proxy_windows.go" if windows else "system_proxy_darwin.go")
+    replace(TS / proxy, MESH / "packaging" / proxy.name)
 
     def patch(name, changes):
         text = (TS / name).read_text()
@@ -52,7 +66,22 @@ def daemon_route_sources(windows):
         dest = WORK / "route-overlay" / name
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(text)
-        mapping[str((TS / name).resolve())] = str(dest.resolve())
+        replace(TS / name, dest)
+
+    # Backport the nil TLS config guard in the Android-pinned Tailscale tree.
+    # When HTTP/2 is off a cloned default transport may have no TLS config.
+    patch("net/netutil/netutil.go", [
+        ('"bufio"', '"bufio"\n\t"crypto/tls"'),
+        ("func NewDefaultTransport() *http.Transport {", """func NewDefaultTransport() *http.Transport {
+    tr := newDefaultTransport()
+    if tr.TLSClientConfig == nil {
+        tr.TLSClientConfig = &tls.Config{}
+    }
+    return tr
+}
+
+func newDefaultTransport() *http.Transport {"""),
+    ])
 
     if windows:
         patch("net/netmon/interfaces_windows.go", [
@@ -92,27 +121,13 @@ def daemon_route_sources(windows):
     }
     if err2 == nil && tsif != nil && tsif.Index == idx {"""),
         ])
+    mapping.update(render(TS, WORK / "route-overlay", relay_digest()))
     return mapping
 
 
-def mac_route_overlay():
-    overlay = WORK / "mac-route.json"
-    # Go uses canonical source paths on macOS (/var is a symlink to /private/var).
-    proxy = Path("net/tshttpproxy/system_proxy_darwin.go")
-    overlay.write_text(json.dumps({"Replace": {
-        **daemon_route_sources(False),
-        str((TS / proxy).resolve()): str((MESH / "packaging" / proxy.name).resolve()),
-    }}))
-    return overlay
-
-
-def windows_proxy_overlay():
-    source = Path("net/tshttpproxy/wudesk_proxy_windows.go")
-    overlay = WORK / "windows-proxy.json"
-    overlay.write_text(json.dumps({"Replace": {
-        **daemon_route_sources(True),
-        str((TS / source).resolve()): str((MESH / "packaging" / source.name).resolve()),
-    }}))
+def network_overlay(windows):
+    overlay = WORK / ("windows-proxy.json" if windows else "mac-route.json")
+    overlay.write_text(json.dumps({"Replace": daemon_route_sources(windows)}))
     return overlay
 
 
@@ -122,9 +137,14 @@ def network_payload(windows):
     for binary in ("tailscale", "tailscaled"):
         flags = ["-trimpath"]
         if binary == "tailscaled":
-            overlay = windows_proxy_overlay() if windows else mac_route_overlay()
+            overlay = network_overlay(windows)
             flags.append("-overlay=" + str(overlay))
-        run("go", "build", *flags, "-o", PAYLOAD / (binary + suffix), "./cmd/" + binary, cwd=TS)
+        executable = PAYLOAD / (binary + suffix)
+        run("go", "build", *flags, "-o", executable, "./cmd/" + binary, cwd=TS)
+        if binary == "tailscaled":
+            data = executable.read_bytes()
+            if b"wudesk-path-recovery" not in data or relay_digest().encode() not in data:
+                raise RuntimeError("The bundled daemon was built without the requested relay policy")
     shutil.copyfile(TS / "LICENSE", PAYLOAD / "Tailscale-LICENSE.txt")
     if windows:
         archive = WORK / "wintun-0.14.1.zip"

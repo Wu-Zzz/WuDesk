@@ -168,6 +168,10 @@ def integrate(ts, crossdesk, apk):
             """  override fun meshStatus(): ByteArray? =
       getLibtailscaleApp().callLocalAPI(2000L, "GET", "/localapi/v0/status", null).bodyBytes()
 
+  override fun meshPing(ip: String): ByteArray? =
+      getLibtailscaleApp().callLocalAPI(
+          2500L, "POST", "/localapi/v0/ping?ip=${android.net.Uri.encode(ip)}&type=disco", null).bodyBytes()
+
   fun getLibtailscaleApp(): libtailscale.Application {""")
     activity = views.parent.parent / "MainActivity.kt"
     replace(activity, '      AppTheme {\n        Surface(color =',
@@ -181,27 +185,19 @@ def integrate(ts, crossdesk, apk):
     replace(views / "PeerDetails.kt", 'stringResource(id = state.node.connectedStrRes(state.netmap))',
             'peerStatus(state.node, state.netmap)')
 
-    screen = root / "src/main/java/com/tailscale/ipn/ui/view/PeerDetails.kt"
-    replace(screen, '  ) { innerPadding ->\n    LazyColumn(', '''  ) { innerPadding ->
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val meshIP = state.node.displayAddresses.firstOrNull {
-      it.type == com.tailscale.ipn.ui.util.DisplayAddress.addrType.V4
-    }?.address
-    LazyColumn(''')
-    replace(screen, '      item(key = "tailscaleAddresses") {', '''      if (meshIP != null) {
-        item(key = "remoteDesktop") {
-          androidx.compose.material3.Button(
-              onClick = {
-                val intent = android.content.Intent(context, cn.crossdesk.mobile.MainActivity::class.java)
-                intent.addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                intent.putExtra("mesh_peer", meshIP)
-                context.startActivity(intent)
-              },
-              modifier = Modifier.padding(16.dp),
-          ) { Text("远程桌面") }
-        }
-      }
-      item(key = "tailscaleAddresses") {''')
+    # Keep row navigation and long-press actions. The same shortcut is also
+    # available in search results and on the original details screen.
+    replace(main, "          ListItem(\n              modifier =\n                  Modifier.combinedClickable(",
+            "          ListItem(\n              trailingContent = { WuDeskConnect(peer) },\n"
+            "              modifier =\n                  Modifier.combinedClickable(")
+    replace(views / "SearchView.kt", '                item(key = "peer_${peer.StableID}") {\n                  ListItem(',
+            '                item(key = "peer_${peer.StableID}") {\n                  ListItem(\n'
+            '                      trailingContent = { WuDeskConnect(peer) },')
+    replace(views / "PeerDetails.kt", '      item(key = "tailscaleAddresses") {',
+            '      item(key = "remoteDesktop") { WuDeskConnect(state.node) }\n'
+            '      item(key = "tailscaleAddresses") {')
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     for arg in ("tailscale", "crossdesk", "apk"):

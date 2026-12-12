@@ -39,7 +39,7 @@ struct Session {
     Closing,
     Closed
   } phase = Connecting, closed_from = Connecting;
-  bool dial_retried = false;
+  unsigned char dial_retries = 0;
   std::string expected_key;
   std::chrono::steady_clock::time_point retry_dial_at{};
   Transport::ChannelPtr channel;

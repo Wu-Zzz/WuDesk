@@ -61,6 +61,7 @@ final class NativeSession implements AutoCloseable {
     private final boolean forceRelay;
     private final String host, scope;
     private final boolean direct;
+    private volatile String meshHint = "";
     private final String remote;
     private String password, identity = "";
     String expectedKey = "", verifiedKey = "";
@@ -221,6 +222,39 @@ final class NativeSession implements AutoCloseable {
         if (started || closed) return;
         started = true;
         main.postDelayed(timeout, 40000);
+        if (direct && context instanceof MeshStatus provider) {
+            String ip = MeshStatus.overlayIp(remote);
+            if (!ip.isEmpty()) {
+                new Thread(() -> {
+                    // Do not leak a dial to another VPN while Android is switching networks.
+                    for (int attempt = 0; attempt < 6 && !closed; attempt++) {
+                        if (ownsActiveVpn()) {
+                            startTransport();
+                            if (!closed) meshHint = MeshStatus.checkPeer(provider, ip);
+                            return;
+                        }
+                        android.os.SystemClock.sleep(300);
+                    }
+                    if (!closed) fail(DirectFailure.describe(context, remote, "WD-IP-MESH_UNAVAILABLE"));
+                }, "WuDesk peer discovery").start();
+                return;
+            }
+        }
+        startTransport();
+    }
+
+    private boolean ownsActiveVpn() {
+        try {
+            if (android.net.VpnService.prepare(context) != null) return false;
+            android.net.ConnectivityManager manager = context.getSystemService(android.net.ConnectivityManager.class);
+            android.net.NetworkCapabilities caps = manager.getNetworkCapabilities(manager.getActiveNetwork());
+            return caps != null && caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN);
+        } catch (RuntimeException unavailable) {
+            return false;
+        }
+    }
+
+    private void startTransport() {
         execute(() -> {
             try {
                 boolean controllerOnly = !remote.isEmpty();
@@ -372,7 +406,11 @@ final class NativeSession implements AutoCloseable {
                         if (remoteUnresponsive && status == 8) fail(L10n.tr("对端未响应，请确认设备在线后重试。"));
                         else if (direct && status == 4) {
                             if (detail.startsWith("WD-IP-")) {
-                                fail(DirectFailure.describe(context,remote,detail));
+                                String reason = DirectFailure.describe(context, remote, detail);
+                                String hint = meshHint;
+                                if (!hint.isEmpty() && (detail.equals("WD-IP-DIAL_TIMEOUT") ||
+                                        detail.equals("WD-IP-DIAL_FAILED"))) reason += "\n" + hint;
+                                fail(reason);
                                 return;
                             }
                             String[] lines = (detail.isEmpty() ? "IP 直连失败，请检查电脑的直连地址和网络。" : detail).split("\n");

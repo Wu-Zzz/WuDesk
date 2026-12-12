@@ -387,7 +387,17 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if(pendingConnectionMessage.isEmpty()||!foreground||isFinishing()||isDestroyed())return;
         if(connectionDialog!=null)connectionDialog.dismiss();
         final String message=pendingConnectionMessage;
-        connectionDialog=new AlertDialog.Builder(this).setTitle(L10n.tr("连接提示")).setMessage(message)
+        AlertDialog.Builder failure = new AlertDialog.Builder(this);
+        if (!MeshStatus.overlayIp(connectedRemote).isEmpty() && DirectFailure.offerId(message)) {
+            failure.setNegativeButton("改用 ID 连接", (dialog, which) -> {
+                if (session != null || !"home".equals(page)) return;
+                remote.setText("");
+                remote.setHint(L10n.tr("请输入设备 ID、IP 或域名"));
+                remote.requestFocus();
+                ensureSignaling();
+            });
+        }
+        connectionDialog=failure.setTitle(L10n.tr("连接提示")).setMessage(message)
                 .setNeutralButton(L10n.tr("复制最近故障信息"),null).setPositiveButton(L10n.tr("确定"),null).create();
         connectionDialog.setOnDismissListener(dialog->connectionDialog=null);
         pendingConnectionMessage="";connectionDialog.show();
@@ -575,10 +585,6 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         });
         updateUngrouped.run();
     }
-    private static String routeName(String endpoint){
-        if(endpoint.matches("100[.](6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])[.].*"))return "Tailscale";
-        return "";
-    }
     private void promptConnection(String id){
         promptConnection(id, connectViewOnly);
     }
@@ -726,8 +732,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             if(!pictureInPictureUi&&!isInPictureInPictureMode())updatePictureInPicture();
         });
         if ("io.github.wuzzz.crossdeskmesh".equals(getPackageName())) {
-            controls.routeLabel=routeName(connectedRemote);
-            controls.routePeer=connectedRemote.split(":",2)[0];
+            controls.routePeer = MeshStatus.overlayIp(connectedRemote);
         }
         pictureInPicture.connected();updatePictureInPicture();
         syncKeyboardCapture();
@@ -1808,15 +1813,10 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         String peer = getIntent().getStringExtra("mesh_peer");
         if (peer == null) return false;
         getIntent().removeExtra("mesh_peer");
-        if (session == null && !"home".equals(page)) home("");
+        if (session != null) return true;
+        if (!"home".equals(page)) home("");
         String known = history.knownMeshEndpoint(serverKey(), peer);
-        if (!known.isEmpty()) {
-            promptConnection(known);
-        } else {
-            remote.setText(NativeSession.directEndpoint(peer));
-            remote.setSelection(remote.length());
-            remote.requestFocus();
-        }
+        promptConnection(known.isEmpty() ? peer : known);
         return true;
     }
     @Override protected void onStart() {
