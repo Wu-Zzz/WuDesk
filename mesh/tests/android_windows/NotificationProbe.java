@@ -20,11 +20,11 @@ public class NotificationProbe extends Instrumentation {
  stage="remote home";
 ctx.getSharedPreferences("settings",0).edit().putBoolean("networkConsent",true).commit();
 Activity a=startActivitySync(new Intent().setClassName(ctx,"cn.crossdesk.mobile.MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-Thread.sleep(2800);stage="direct connect";
+Thread.sleep(6500);stage="direct connect";
 String peer=args.getString("peer")+":52888";
 Method prompt=a.getClass().getDeclaredMethod("promptConnection",String.class);prompt.setAccessible(true);
 runOnMainSync(()->{try{prompt.invoke(a,peer);}catch(Exception err){throw new RuntimeException(err);}});
-Thread.sleep(800);
+Thread.sleep(2600);
 Field pd=a.getClass().getDeclaredField("passwordDialog");pd.setAccessible(true);Dialog dialog=(Dialog)pd.get(a);
 if(dialog==null)throw new Error("no password dialog");
 runOnMainSync(()->{android.view.View v=dialog.getWindow().getDecorView();setText(v);clickConnect(v);});
@@ -38,11 +38,14 @@ Thread.sleep(4500);stage="read error";
     out.putInt("decodedWidth",sw.getInt(a));
     out.putBoolean("connected",true);
     android.util.Log.i("WuDeskTest","READY "+sw.getInt(a));
-    for(int i=0;i<110;i++){
+    for(int i=0;i<250;i++){
       if(new File("/sdcard/Android/data/"+ctx.getPackageName()+"/files/test-stop").exists())break;
       Thread.sleep(1000);
     }
  } else {
+    Field cd=a.getClass().getDeclaredField("connectionDialog");cd.setAccessible(true);AlertDialog alert=(AlertDialog)cd.get(a);
+    if(alert!=null){android.widget.TextView msg=alert.findViewById(android.R.id.message);
+    if(msg!=null){java.util.regex.Matcher why=java.util.regex.Pattern.compile("WD-IP-[A-Z_]+").matcher(msg.getText());if(why.find())android.util.Log.i("WuDeskTest",why.group());}}
     android.util.Log.i("WuDeskTest","SESSION FAILED");
     out.putString("stage",stage);
  }

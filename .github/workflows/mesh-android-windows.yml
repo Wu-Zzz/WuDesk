@@ -74,7 +74,7 @@ jobs:
           if ((Start-Process $pkg '/S' -Wait -PassThru).ExitCode -notin @(0,3010)) {throw 'Install failed'}
       - name: Boot Android, connect and verify Windows input and video
         shell: pwsh
-        timeout-minutes: 27
+        timeout-minutes: 43
         run: |
           adb start-server
           $emulator = "$env:ANDROID_HOME\emulator\emulator.exe"

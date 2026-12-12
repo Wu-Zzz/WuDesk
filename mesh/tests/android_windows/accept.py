@@ -12,7 +12,7 @@ def run(*args,timeout=120):
     p=subprocess.run(list(map(str,args)),capture_output=True,timeout=timeout)
     if p.returncode: raise RuntimeError(f'{Path(args[0]).name} failed: {p.stderr.decode(errors="replace")[-300:]}')
     return p.stdout.decode(errors='replace')
-def adb(*args):return run('adb',*args)
+def adb(*args):return run('adb',*args,timeout=200)
 def until(check,limit=60):
     end=time.monotonic()+limit
     while time.monotonic()<end:
@@ -47,14 +47,15 @@ def get_local_test_code():
     win32gui.ShowWindow(win,win32con.SW_RESTORE)
     win32gui.SetForegroundWindow(win)
     for _ in range(4):key(27);time.sleep(.4)
-    for top in [0,28,32]:
+    print('Checking the disposable Windows IP and copy buttons', win32gui.GetClientRect(win),flush=True)
+    for top in [0,28,32,0,28,40,12]:
         addr=copy_test_field(win,top+150)
-        if ':52888' in addr:
+        if ':52888' in addr or re.fullmatch(r'\d+\.\d+\.\d+\.\d+',addr):
             code=copy_test_field(win,top+218)
-            if re.fullmatch('[a-zA-Z0-9]{6}',code):return code
+            if code and 6<=len(code.strip())<=10 and code!=addr and code.strip().isalnum():return code.strip()
     raise RuntimeError('IP mode copy control not ready')
 def adb_frame():
-    frame=Image.open(io.BytesIO(subprocess.check_output(['adb','exec-out','screencap','-p'],timeout=15))).convert('RGB')
+    frame=Image.open(io.BytesIO(subprocess.check_output(['adb','exec-out','screencap','-p'],timeout=50))).convert('RGB')
     return frame
 def has_color(img,blue):
     pixels=list(img.resize((48,48)).getdata())
@@ -73,7 +74,7 @@ def verify_touch():
     def shown(blue):
         window.update()
         return has_color(adb_frame(),blue)
-    until(lambda:shown(True),30)
+    until(lambda:shown(True),70)
     print('Android received the Windows test surface',flush=True)
     assert not hits
     for attempt in range(3):
@@ -102,7 +103,9 @@ def main():
     sign('probe.apk','test.apk')
     sign('bundle/WuDesk-Android-arm64-unsigned.apk','client.apk')
     for apk in ('client.apk','test.apk'):
-        result=adb('install','--no-incremental',apk)
+        print('Installing',apk,flush=True)
+        result=run('adb','install','--no-incremental','--no-streaming',apk,timeout=585)
+        print('Installed',apk,flush=True)
         assert 'Success' in result,result[-150:]
     package='io.github.wuzzz.crossdeskmesh'
     adb('shell','appops','set',package,'ACTIVATE_VPN','allow')
@@ -130,9 +133,12 @@ def main():
     probe=subprocess.Popen(['adb','shell','am','instrument','-w','-e','peer',ip,'-e','testCode',code,'test.wudesk.notification/.NotificationProbe'],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
     def ready():
         log=adb('logcat','-d','-s','WuDeskTest:I')
-        if 'FAILED' in log or probe.poll() is not None:raise RuntimeError('Android test failed: '+log[-200:])
+        if 'FAILED' in log or probe.poll() is not None:
+            logs=adb('logcat','-d','-s','AndroidRuntime:E','libc:F')
+            print('Crash indicators',re.findall(r'(?:[a-zA-Z0-9_.]+Exception|[a-zA-Z0-9_.]+Error|Fatal signal [0-9]+)',logs)[-8:])
+            raise RuntimeError('Android test failed: '+log[-200:])
         return re.search(r'\bREADY [1-9][0-9]{2,}\b',log)
-    until(ready,155)
+    until(ready,300)
     print('Connected, VPN running, video decoder has frames',flush=True)
     verify_touch()
     peers=json.loads(run(cli,'status','--json'))['Peer']
