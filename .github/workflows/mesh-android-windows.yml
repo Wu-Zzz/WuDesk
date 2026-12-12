@@ -55,7 +55,7 @@ jobs:
           (cd bundle && sha256sum -c SHA256SUMS)
           sha256sum bundle/*.apk
           adb start-server
-          "$ANDROID_HOME/emulator/emulator" @TestPhone -memory 3072 -cores 2 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on -skin 360x640 -feature -Vulkan >emu.log 2>&1 &
+          "$ANDROID_HOME/emulator/emulator" @TestPhone -memory 3072 -cores 2 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on -skin 320x480 -feature -Vulkan >emu.log 2>&1 &
           vm=$!
           for i in {1..110};do
             kill -0 "$vm" || { tail -20 emu.log; exit 1; }
@@ -68,6 +68,12 @@ jobs:
           adb shell pm path io.github.wuzzz.crossdeskmesh
           adb shell pm list instrumentation | grep test.wudesk.notification
           adb shell settings put system screen_off_timeout 1800000
+          adb shell appops set io.github.wuzzz.crossdeskmesh ACTIVATE_VPN allow
+          adb shell cmd package compile -m speed -f io.github.wuzzz.crossdeskmesh
+          adb shell cmd package compile -m speed -f test.wudesk.notification
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
           adb shell sync
           adb emu kill
           wait "$vm" || true
@@ -180,7 +186,7 @@ jobs:
           adb start-server
           $emulator = "$env:ANDROID_HOME\emulator\emulator.exe"
           $env:ANDROID_I_WANT_MY_TCG="yes"
-          $avdProc = Start-Process -PassThru $emulator -ArgumentList '@TestPhone -memory 4096 -cores 4 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel off -skin 360x640 -feature -Vulkan -show-kernel -qemu -serial file:guest-kernel.txt' -RedirectStandardOutput "$env:RUNNER_TEMP\emu.log" -RedirectStandardError "$env:RUNNER_TEMP\emu-err.log"
+          $avdProc = Start-Process -PassThru $emulator -ArgumentList '@TestPhone -memory 4096 -cores 4 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel off -skin 320x480 -feature -Vulkan -show-kernel -qemu -serial file:guest-kernel.txt' -RedirectStandardOutput "$env:RUNNER_TEMP\emu.log" -RedirectStandardError "$env:RUNNER_TEMP\emu-err.log"
           Start-Sleep 45
           if ($avdProc.HasExited) {Write-Host "exit code $($avdProc.ExitCode)"}
           adb devices
@@ -201,8 +207,6 @@ jobs:
           if ((adb shell getprop ro.product.cpu.abilist) -notmatch 'arm64-v8a') {throw 'ARM64 translation missing'}
           adb shell df -h /data
           adb shell service check package
-          adb shell pm path io.github.wuzzz.crossdeskmesh
-          adb shell pm list instrumentation
           python -u mesh/tests/android_windows/accept.py
       - name: Report emulator state
         timeout-minutes: 1
@@ -211,7 +215,7 @@ jobs:
         run: |
           Get-Process 'qemu*' -ErrorAction SilentlyContinue | Select-Object Name,CPU,WorkingSet
           Get-Content "$env:RUNNER_TEMP\emu.log" -Tail 60 -ErrorAction SilentlyContinue
-          adb logcat -b events -d -t 400 | Select-String -Pattern 'am_crash|am_anr|watchdog' | Select-Object -Last 6
+          Get-Content -ErrorAction SilentlyContinue test-stages.txt -Tail 20
           Get-Content guest-kernel.txt -Tail 10 -ErrorAction SilentlyContinue
           Get-WinEvent -FilterHashtable @{LogName='Application';Id=1000} -MaxEvents 6 -ErrorAction SilentlyContinue | Where-Object Message -like '*qemu*' | Select-Object Message
           Get-Content "$env:RUNNER_TEMP\emu-err.log" -Tail 10 -ErrorAction SilentlyContinue

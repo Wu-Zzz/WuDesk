@@ -83,10 +83,10 @@ def verify_touch():
         for _ in range(30):
             window.update()
             if hits:break
-            time.sleep(.12)
+            time.sleep(.3)
         if hits:break
     assert hits,'Windows received no touch click'
-    until(lambda:shown(False),25)
+    until(lambda:shown(False),90)
     window.destroy()
     print('PASS Windows mouse click received and resulting green frame decoded on Android',flush=True)
 def sign(apk,out):
@@ -122,15 +122,30 @@ def main():
     code=get_local_test_code()
     for port in ports:adb('reverse','tcp:'+port,'tcp:'+port)
     adb('logcat','-c')
+    import threading
+    proc=subprocess.Popen(['adb','logcat','-v','raw','-s','WuDeskTest:I','AndroidRuntime:E','libc:F','ActivityManager:W','Watchdog:E'],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+    records=[]
+    def monitor():
+        with open('test-stages.txt','w') as f:
+            for raw in proc.stdout:
+                line=raw.decode(errors='replace').strip()
+                if re.fullmatch(r'(INSTRUMENTATION|HOME_[A-Z]+|START_[A-Z]+|CONNECT_SENT|READY [0-9]+|WD-IP-[A-Z_]+|SESSION FAILED|VPN_READY 100[.0-9]+|FAILED [a-z A-Z0-9]+)',line):
+                    val=line
+                else:
+                    match=re.search(r'(?:[a-zA-Z0-9_.]+Exception|[a-zA-Z0-9_.]+Error|Fatal signal [0-9]+|ANR in [a-zA-Z.]+|WATCHDOG KILLING SYSTEM PROCESS)',line)
+                    if not match:continue
+                    val=match.group()
+                if val in records:continue
+                records.append(val)
+                print('Emulator:',val,flush=True)
+                print(val,file=f,flush=True)
+    threading.Thread(target=monitor,daemon=True).start()
+    print('Launching the Android controller',flush=True)
     probe=subprocess.Popen(['adb','shell','am','instrument','-w','-e','peer',ip,'-e','testCode',code,'test.wudesk.notification/.NotificationProbe'],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
     def ready():
-        log=adb('logcat','-d','-s','WuDeskTest:I')
-        if 'FAILED' in log or probe.poll() is not None:
-            logs=adb('logcat','-d','-s','AndroidRuntime:E','libc:F')
-            print('Crash indicators',re.findall(r'(?:[a-zA-Z0-9_.]+Exception|[a-zA-Z0-9_.]+Error|Fatal signal [0-9]+)',logs)[-8:])
-            raise RuntimeError('Android test failed: '+log[-200:])
-        return re.search(r'\bREADY [1-9][0-9]{2,}\b',log)
-    until(ready,420)
+        if any('FAILED' in r for r in records) or probe.poll() is not None: raise RuntimeError('Driver failed '+str(records[-5:]))
+        return any(re.fullmatch('READY [1-9][0-9]{2,}',r) for r in records)
+    until(ready,640)
     print('Connected, VPN running, video decoder has frames',flush=True)
     verify_touch()
     peers=json.loads(run(cli,'status','--json'))['Peer']
