@@ -184,6 +184,48 @@ jobs:
           }
           if (!$st -or $st.BackendState -notin @('Stopped','NeedsLogin','Running')) { throw "Network service unavailable" }
           Write-Host "Network state: $($st.BackendState)"
+          # Exercise offline recovery only in this job's disposable installation.
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') {throw 'Requires a clean hosted runner'}
+          $network = Join-Path $env:ProgramW6432 'CrossDeskMesh\Network'
+          $daemon = Join-Path $network 'tailscaled.exe'
+          $repair = Join-Path $network 'windows-network.ps1'
+          if (!(Test-Path $repair)) {throw 'Missing offline network repair'}
+          function Assert-WuDeskNetwork {
+            $svc = Get-CimInstance Win32_Service -Filter "Name='Tailscale'"
+            if ($svc.PathName.Trim('"') -ine $daemon -or $svc.State -ne 'Running') {
+              throw 'Expected the installed WuDesk network service'
+            }
+          }
+          function Remove-TestDaemon([string]$path) {
+            if ((Get-CimInstance Win32_Service -Filter "Name='Tailscale'").PathName.Trim('"') -ine $path) {
+              throw 'Unexpected test service owner'
+            }
+            Stop-Service Tailscale -ErrorAction Stop
+            & $path uninstall-system-daemon
+            if ($LASTEXITCODE) {throw 'Test service removal failed'}
+            for ($i=0; $i -lt 20 -and (Get-Service Tailscale -ErrorAction SilentlyContinue); $i++) {Start-Sleep 1}
+            if (Get-Service Tailscale -ErrorAction SilentlyContinue) {throw 'Test service still present'}
+          }
+          Assert-WuDeskNetwork
+          Remove-TestDaemon $daemon
+          # A separate registered service must not be claimed by a WuDesk upgrade.
+          $other = Join-Path $env:ProgramW6432 'WuDeskTestStandalone'
+          New-Item -ItemType Directory -Path $other -ErrorAction Stop | Out-Null
+          Copy-Item "$network\tailscaled.exe","$network\wintun.dll" -Destination $other
+          $otherDaemon = Join-Path $other 'tailscaled.exe'
+          & $otherDaemon install-system-daemon
+          if ($LASTEXITCODE) {throw 'External service fixture failed'}
+          Start-Service Tailscale -ErrorAction Stop
+          $reinstall = Start-Process -FilePath $pkg -ArgumentList '/S' -Wait -PassThru
+          if ($reinstall.ExitCode -notin @(0,3010)) {throw 'Upgrade with independent service failed'}
+          Remove-TestDaemon $otherDaemon
+          & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $repair -Action Repair
+          if ($LASTEXITCODE) {throw 'Reinstalling bundled service failed'}
+          Assert-WuDeskNetwork
+          & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $repair -Action Repair
+          if ($LASTEXITCODE) {throw 'Repeated repair failed'}
+          Assert-WuDeskNetwork
+          Write-Host 'Standalone service preserved; removal, offline recovery and repeat recovery passed.'
           if (!(Test-Path "$app\WuDesk.exe")) { throw "WuDesk executable missing" }
           $providers = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers'
           $upstreamId = '{FBEC31A3-7425-4EB0-9A95-C0F61B79CF3A}'

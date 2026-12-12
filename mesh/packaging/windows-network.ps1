@@ -1,10 +1,10 @@
-param([ValidateSet('Install','Remove')][string]$Action = 'Install')
+param([ValidateSet('Install','Remove','Repair')][string]$Action = 'Install')
 $ErrorActionPreference = 'Stop'
 $stage = 'service lookup'
-$root = Join-Path $env:ProgramW6432 'CrossDeskMesh\Network'
+$root = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'CrossDeskMesh\Network'
 $daemon = Join-Path $root 'tailscaled.exe'
 $serviceKey = 'SYSTEM\CurrentControlSet\Services\Tailscale'
-$files = @('tailscaled.exe','wintun.dll','Wintun-LICENSE.txt','Tailscale-LICENSE.txt')
+$files = @('tailscaled.exe','wintun.dll','Wintun-LICENSE.txt','Tailscale-LICENSE.txt','windows-network.ps1')
 
 function Wait-State($service, [string]$state) {
     $service.WaitForStatus([System.ServiceProcess.ServiceControllerStatus]$state, [TimeSpan]::FromSeconds(30))
@@ -45,18 +45,23 @@ try {
     # Avoid a WMI dependency. Never take ownership of another installer's service.
     $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($serviceKey)
     $svc = $null
+    $external = $false
     if ($key) {
         try { $image = [string]$key.GetValue('ImagePath') } finally { $key.Close() }
         $svc = New-Object System.ServiceProcess.ServiceController 'Tailscale'
         if ($image.Trim().Trim('"') -ine $daemon) {
-            $stage = 'start existing Tailscale'
-            if ($Action -eq 'Install') { Ensure-Running $svc }
-            exit 0
+            # Keep the official service and its profile untouched. Stage the
+            # embedded files so removal of that service is recoverable offline.
+            $external = $true
+            if ($Action -eq 'Repair') { throw 'A different Tailscale service is registered' }
+            if (!$image -or $image.IndexOf($daemon, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+                throw 'Unrecognized Tailscale service configuration'
+            }
         }
     }
     if ($Action -eq 'Remove') {
         $stage = 'remove bundled service'
-        if ($svc) {
+        if ($svc -and !$external) {
             Stop-Network $svc
             $svc.Dispose()
             & $daemon uninstall-system-daemon
@@ -69,6 +74,9 @@ try {
         exit 0
     }
 
+    if ($Action -eq 'Repair' -and $PSScriptRoot -ine $root) {
+        throw 'Repair is only supported from the installed network directory'
+    }
     $stage = 'verify network files'
     $changed = @()
     foreach ($name in $files) {
@@ -79,14 +87,14 @@ try {
             $changed += $name
         }
     }
-    if ($svc -and !$changed.Count) {
+    if ($svc -and !$external -and !$changed.Count) {
         $stage = 'resume unchanged service'
         Ensure-Running $svc
         exit 0
     }
     $stage = 'prepare protected network directory'
     [IO.Directory]::CreateDirectory($root) | Out-Null
-    $restart = $svc -and ($changed -contains 'tailscaled.exe' -or $changed -contains 'wintun.dll')
+    $restart = $svc -and !$external -and ($changed -contains 'tailscaled.exe' -or $changed -contains 'wintun.dll')
     if ($restart) {
         $stage = 'stop previous service'
         Stop-Network $svc
@@ -104,6 +112,7 @@ try {
             }
             Copy-WithRetry (Join-Path $PSScriptRoot $name) $dst
         }
+        if ($external) { return }
         if (!$svc) {
             $stage = 'register bundled service'
             & $daemon install-system-daemon

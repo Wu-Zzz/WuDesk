@@ -29,7 +29,7 @@ WuDesk 把 CrossDesk 远程桌面和 Tailscale 组网装在同一个客户端里
 
 1. 在被控电脑上启动 WuDesk 或 CrossDesk，开启 **IP 直连**，记下直连端口和密码。默认端口为 `52888`。
 2. 在两端登录同一 Tailscale 网络。桌面端打开 **Tailscale 设备**；安卓端从首页打开 **Tailscale**，点设备旁的 **连接**。首次连接时核对设备指纹，输入被控端的直连密码。
-3. Mac 默认用内置 Tailscale。使用内置策略前请断开系统 Tailscale VPN，等待约 15 秒让内置服务启动。独立 App 可以保留，内置服务使用自己的登录身份和地址。Windows 如已装独立 Tailscale 服务，WuDesk 会保留其配置。桌面端无法限制独立服务的中继时，已知设备可按上述规则尝试 ID。
+3. Mac 默认用内置 Tailscale。使用内置策略前请断开系统 Tailscale VPN，等待约 15 秒让内置服务启动。独立 App 可以保留，内置服务使用自己的登录身份和地址。Windows 如已装独立 Tailscale 服务，WuDesk 会保留其配置。卸载独立客户端后，在「Tailscale 设备」点击「安装内置组网服务」，按 Windows 提示完成管理员授权。若要求重新登录，请核对新的设备地址。桌面端无法限制独立服务的中继时，已知设备可按上述规则尝试 ID。
 
 ## 无人值守与网络
 

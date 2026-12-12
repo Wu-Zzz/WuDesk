@@ -2449,6 +2449,12 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     if (!url.empty()) SDL_SetClipboardText(url.c_str());
   });
   main->on_mesh_login([this] { ui_->mesh_client.sign_in(); });
+#ifdef _WIN32
+  main->on_mesh_repair([this] {
+    ui_->mesh_client.repair_network();
+    ui_->mesh_client.next = {};
+  });
+#endif
   main->on_open_gallery([this] { ShowGalleryWindow(); });
   main->on_connection_mode_changed([this, main](bool lan_mode) {
     if (!IdConnectionsAllowed()) return;

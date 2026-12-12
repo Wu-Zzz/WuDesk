@@ -9,6 +9,8 @@
 #ifdef _WIN32
 #include "mesh_windows_command.h"
 #include "mesh_windows_session.h"
+#include <shellapi.h>
+#include <shlobj.h>
 #endif
 
 namespace mesh {
@@ -136,6 +138,39 @@ class Client {
 public:
 #ifdef _WIN32
     WindowsSession session;
+    HANDLE repair = nullptr;
+    bool repair_failed = false;
+    ~Client() { if (repair) CloseHandle(repair); }
+
+    // Elevate only the installed, fixed repair entry point on an explicit click.
+    void repair_network() {
+        if (repair || !WindowsSession::missing_service()) return;
+        repair_failed = true;
+        PWSTR folder = nullptr;
+        if (FAILED(SHGetKnownFolderPath(FOLDERID_ProgramFiles, 0, nullptr, &folder))) return;
+        const auto base = std::wstring(folder) + L"\\CrossDeskMesh\\Network";
+        CoTaskMemFree(folder);
+        const auto script = base + L"\\windows-network.ps1";
+        if (GetFileAttributesW(script.c_str()) == INVALID_FILE_ATTRIBUTES) return;
+        wchar_t system[MAX_PATH];
+        const auto size = GetSystemDirectoryW(system, MAX_PATH);
+        if (!size || size >= MAX_PATH) return;
+        const auto ps = std::wstring(system) + L"\\WindowsPowerShell\\v1.0\\powershell.exe";
+        const auto args = L"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + script +
+                          L"\" -Action Repair";
+        SHELLEXECUTEINFOW request{};
+        request.cbSize = sizeof(request);
+        request.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
+        request.lpVerb = L"runas";
+        request.lpFile = ps.c_str();
+        request.lpParameters = args.c_str();
+        request.lpDirectory = base.c_str();
+        request.nShow = SW_HIDE;
+        if (!ShellExecuteExW(&request) || !request.hProcess) return;
+        repair = request.hProcess;
+        repair_failed = false;
+        next = {};
+    }
 #elif defined(__APPLE__)
     std::chrono::steady_clock::time_point next_provider_check{};
 #endif

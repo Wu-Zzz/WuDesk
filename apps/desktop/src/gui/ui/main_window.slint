@@ -475,6 +475,8 @@ export component MainWindow inherits Window {
     in-out property <bool> mesh-panel-open;
     in property <string> mesh-status: "正在读取 Tailscale 状态…";
     in property <bool> mesh-can-login;
+    in property <bool> mesh-can-repair;
+    callback mesh-repair();
     in property <[MeshPeer]> mesh-peers;
     callback mesh-refresh();
     pure callback mesh-known-endpoint(string) -> string;
@@ -4728,6 +4730,8 @@ export component MainWindow inherits Window {
         open-login => { root.mesh-open-login(); }
         copy-login => { root.mesh-copy-login(); }
         login => { root.mesh-login(); }
+        can-repair: root.mesh-can-repair;
+        repair => { root.mesh-repair(); }
         connect-peer(ip) => {
             root.mesh-panel-open = false;
             root.select-connection-mode(true);
