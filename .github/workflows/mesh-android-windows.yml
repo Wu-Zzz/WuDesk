@@ -28,6 +28,8 @@ jobs:
           path: ts
           persist-credentials: false
       - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
       - name: Start disposable Android emulator
         shell: pwsh
         run: |
@@ -77,3 +79,4 @@ jobs:
           Get-Content "$env:RUNNER_TEMP\emu.log" -Tail 10 -ErrorAction SilentlyContinue
           Get-Content "$env:RUNNER_TEMP\emu-err.log" -Tail 10 -ErrorAction SilentlyContinue
           adb devices
+          exit 0
