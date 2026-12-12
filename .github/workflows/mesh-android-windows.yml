@@ -34,7 +34,13 @@ jobs:
           sudo apt-get install -y -qq qemu-utils zstd
           sudo chown "$USER" /dev/kvm
           sdkmanager 'emulator' 'platforms;android-35' 'build-tools;35.0.0' 'system-images;android-30;google_apis;x86_64' > /dev/null
-          echo no | avdmanager create avd -n TestPhone -k 'system-images;android-30;google_apis;x86_64' --force
+          export ANDROID_USER_HOME="$HOME/.android" ANDROID_AVD_HOME="$HOME/.android/avd" ANDROID_EMULATOR_HOME="$HOME/.android"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avd="$ANDROID_AVD_HOME/TestPhone.avd"
+          echo no | avdmanager create avd --path "$avd" -n TestPhone -k 'system-images;android-30;google_apis;x86_64' --force
+          test -f "$avd/config.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-30\n' "$avd" > "$ANDROID_AVD_HOME/TestPhone.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds
           BT="$ANDROID_HOME/build-tools/35.0.0"
           JAR="$ANDROID_HOME/platforms/android-35/android.jar"
           QA=mesh/tests/android_windows
@@ -46,6 +52,7 @@ jobs:
           zip -q probe.apk classes.dex
           "$BT/apksigner" sign --ks disposable.p12 --ks-pass pass:android --out test.apk probe.apk
           "$BT/apksigner" sign --ks disposable.p12 --ks-pass pass:android --out client.apk bundle/WuDesk-Android-arm64-unsigned.apk
+          (cd bundle && sha256sum -c SHA256SUMS)
           sha256sum bundle/*.apk
           adb start-server
           "$ANDROID_HOME/emulator/emulator" @TestPhone -memory 3072 -cores 2 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on -skin 360x640 -feature -Vulkan >emu.log 2>&1 &
