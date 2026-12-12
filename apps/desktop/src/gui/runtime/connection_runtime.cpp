@@ -632,7 +632,7 @@ void GuiRuntime::CloseRemoteSession(std::shared_ptr<RemoteSession> props) {
           const Thumbnail::LanTarget target =
               direct ? Thumbnail::LanTarget{direct->target.address,
                                             direct->target.port,
-                                            direct->channel->peer_fingerprint}
+                                            direct->channel->peer_fingerprint, props->MeshPublicId()}
                      : Thumbnail::LanTarget{};
           const auto& record_id = props->DeviceRecordId();
           if (thumbnail->SaveToThumbnail(

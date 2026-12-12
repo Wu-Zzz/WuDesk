@@ -918,6 +918,14 @@ void GuiRuntime::SendHostInformation(const std::string& id, nlohmann::json infor
   // Sample changing settings in send order, including when an older display
   // enumeration completes after a settings change or a controller admission.
   std::lock_guard publish(host_information_mutex_);
+  // Only announce the public ID to admitted native IP controllers. Signaling
+  // credentials, temporary passwords and private server addresses stay local.
+  if (id.rfind("lan/", 0) == 0 && signal_connected_ && IdConnectionsAllowed() &&
+      !config_center_->IsSelfHosted() && IsAuthorizedController(id)) {
+    const std::string public_id(client_id_);
+    if (public_id.size() == 9 && public_id.find_first_not_of("0123456789") == std::string::npos)
+      information["host_info"]["wudesk_public_id"] = public_id;
+  }
 #if defined(_WIN32) || defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
   // A mirrored frontend passes its metadata through the transport owner.
   if (!managed_host_frontend_ || id.rfind("lan/", 0) == 0) {

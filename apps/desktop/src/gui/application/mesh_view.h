@@ -8,6 +8,13 @@ void refresh(Client& client, Window& view) {
     using namespace std::chrono;
     const auto now = steady_clock::now();
 #ifdef _WIN32
+    if (client.repair && WaitForSingleObject(client.repair, 0) != WAIT_TIMEOUT) {
+        DWORD code = 1;
+        client.repair_failed = !GetExitCodeProcess(client.repair, &code) || code != 0;
+        CloseHandle(client.repair);
+        client.repair = nullptr;
+        client.next = {};
+    }
     client.session.maintain();
 #endif
     auto replace_peers = [&](const std::vector<Peer>& peers) {
@@ -25,6 +32,28 @@ void refresh(Client& client, Window& view) {
         view.set_mesh_peers(model);
         client.displayed = peers;
     };
+#ifdef _WIN32
+    if (view.get_mesh_panel_open() && (client.repair || now >= client.next)) {
+        const bool missing = WindowsSession::missing_service();
+        view.set_mesh_can_repair(!client.repair && missing);
+        if (client.repair || missing) {
+            client.login.cancel();
+            client.status.cancel();
+            client.open_browser = false;
+            client.pending_url.clear();
+            client.initializing_since = {};
+            replace_peers({});
+            view.set_mesh_has_login_url(false);
+            view.set_mesh_can_login(false);
+            view.set_mesh_status(client.repair ? "正在安装内置组网服务…" :
+                client.repair_failed ? "未完成安装。请允许管理员授权后重试，或覆盖安装 WuDesk。" :
+                "未检测到 Tailscale 服务。可以安装 WuDesk 内置组网服务，Windows 将请求管理员授权。");
+            client.next = now + seconds(2);
+            return;
+        }
+        client.repair_failed = false;
+    }
+#endif
     if (const auto result = client.probe.poll()) {
         client.probe_timed_out = mesh::probe_timed_out(result->code, result->output);
     }

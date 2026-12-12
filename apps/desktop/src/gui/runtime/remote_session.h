@@ -255,6 +255,11 @@ struct RemoteSession {
   std::mutex remote_version_mutex_;
   MacosModifierSwap modifier_swap_;  // Protected by remote_version_mutex_.
   bool remote_host_info_received_ = false;
+  std::string mesh_public_id_;
+  std::string MeshPublicId() {
+    std::lock_guard lock(remote_version_mutex_);
+    return mesh_public_id_;
+  }
   std::optional<bool> lock_on_disconnect_;
   bool other_controllers_connected_ = false;
   DisconnectLockRequest disconnect_lock_request_;

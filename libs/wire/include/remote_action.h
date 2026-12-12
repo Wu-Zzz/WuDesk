@@ -296,6 +296,9 @@ struct RemoteAction {
     VideoCodecStatus vcs;
   };
 
+  // Optional, only for hosts using the public signaling service. Never a password.
+  std::string wudesk_public_id;
+
   // Only hosts supporting a one-time lock advertise their disconnect policy.
   std::optional<bool> lock_on_disconnect;
   bool other_controllers_connected = false;

@@ -41,6 +41,7 @@
 #include <vector>
 
 #include "crossdesk_ui.h"
+#include "mesh_local.h"
 #include "mesh_view.h"
 #include "fa_solid_900.h"
 #include "features/about/about_catalog.h"
@@ -1643,6 +1644,8 @@ struct GuiApplication::SlintUi {
   int localized_language = -1;
   LoginLaunchTrayPolicy login_launch_tray;
   mesh::Client mesh_client;
+  std::string tail_after_lan;
+  bool retrying_tail = false;
   slint::Timer video_timer;
 #if defined(__APPLE__)
   bool keychain_preparation_started = false;
@@ -2446,6 +2449,12 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     if (!url.empty()) SDL_SetClipboardText(url.c_str());
   });
   main->on_mesh_login([this] { ui_->mesh_client.sign_in(); });
+#ifdef _WIN32
+  main->on_mesh_repair([this] {
+    ui_->mesh_client.repair_network();
+    ui_->mesh_client.next = {};
+  });
+#endif
   main->on_open_gallery([this] { ShowGalleryWindow(); });
   main->on_connection_mode_changed([this, main](bool lan_mode) {
     if (!IdConnectionsAllowed()) return;
@@ -2722,7 +2731,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     try {
       const auto [address, port] = lan::ParseEndpoint(Trim(std::string(endpoint)));
       if (!LanAvailable()) return UiText(lan_error_.empty() ? "Busy" : lan_error_);
-      main->set_mesh_path_failed(false);
+      ui_->tail_after_lan.clear();
       lan_expected_key_.clear();
       lan_saved_password_ = false;
       main->set_lan_key_change("");
@@ -2739,6 +2748,31 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
         lan_expected_key_ = recent.lan.fingerprint;
         const auto origin = gallery_window ? Thumbnail::ConnectionOrigin::Background
                                            : Thumbnail::ConnectionOrigin::Foreground;
+        // Prefer an already known local address only for the same TLS key.
+        // Never discover targets by scanning, guessing DNS names or reusing passwords.
+        if (!gallery_window && use_saved_password && !ui_->retrying_tail &&
+            mesh::overlay_ipv4(address) && lan::ValidFingerprint(lan_expected_key_)) {
+          const auto interfaces = lan::LocalMulticastInterfaces();
+          for (const auto& item : recent_connections_) {
+            const auto& local = item.second;
+            const auto& dest = local.lan;
+            if (!local.remember_password || dest.fingerprint != lan_expected_key_ ||
+                !mesh::on_local_network(dest.address, interfaces) ||
+                lan_->RetryAfter(dest.address, dest.port) > 0) continue;
+            auto saved = thumbnail_->LoadConnectionPassword(local.remote_id, origin, lan_expected_key_);
+            if (saved.empty()) continue;
+            ui_->tail_after_lan = lan::FormatEndpoint(address, port);
+            main->set_lan_prompt_endpoint(UiText(lan::FormatEndpoint(dest.address, dest.port)));
+            main->set_lan_remote_address(UiText(dest.address));
+            main->set_lan_remote_port(UiText(std::to_string(dest.port)));
+            main->set_lan_retry_after(0);
+            main->set_lan_access_password(UiText(saved));
+            main->set_lan_remember_password(true);
+            lan_saved_password_ = true;
+            break;
+          }
+          if (lan_saved_password_) break;
+        }
         const auto password = use_saved_password && recent.remember_password
             ? thumbnail_->LoadConnectionPassword(recent.remote_id, origin, lan_expected_key_) : "";
         if (!password.empty()) {
@@ -2756,6 +2790,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     }
   });
   main->on_lan_cancel_connect([this, main] {
+    ui_->tail_after_lan.clear();
     if (!main->get_gallery_mode()) ui_->mesh_client.cancel_probe();
     if (lan_ && lan_connecting_) lan_->Close(lan_connecting_);
     lan_connecting_.reset();
@@ -2767,9 +2802,13 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
                               slint::SharedString port,
                               slint::SharedString password, bool remember, bool view_only) {
     try {
-      main->set_mesh_path_failed(false);
       if (mesh::overlay_ipv4(std::string(address)) && mesh::external_provider()) {
-        main->set_mesh_path_failed(true);
+        if (!main->get_gallery_mode() && TemporaryPassword::Normalize(std::string(password)).empty() &&
+            IdConnectionsAllowed() && !config_center_->IsSelfHosted()) {
+          mesh_retry_ = MeshRetry{thumbnail_, std::string(address), lan::ParsePort(std::string(port)),
+                                  lan_expected_key_, view_only};
+          main->set_lan_open(false);
+        }
         main->set_lan_access_password("");
         lan_saved_password_ = false;
         lan_error_ = "MeshUnmanaged";
@@ -3785,10 +3824,12 @@ void GuiApplication::Tick() {
     ui_->main->set_lan_password_pending(lan_->password_pending());
     ui_->main->set_lan_listening(lan_->listening());
     if (lan_connecting_ && lan_connecting_->authorized) {
+      ui_->tail_after_lan.clear();
       if (!lan_dialog->get_gallery_mode()) ui_->mesh_client.cancel_probe();
       lan_dialog->set_lan_open(false);
       lan_connecting_.reset();
     } else if (lan_connecting_ && lan_connecting_->closing) {
+      auto tail = std::exchange(ui_->tail_after_lan, {});
       const auto& observed = lan_connecting_->observed_host_key;
       if (!observed.empty()) {
         lan_dialog->set_lan_key_change(
@@ -3798,11 +3839,28 @@ void GuiApplication::Tick() {
         lan_saved_password_ = false;
         lan_error_ = "HostKeyChanged";
       } else if (!lan_dialog->get_gallery_mode() &&
-                 mesh::overlay_ipv4(lan_connecting_->target.address) &&
+                 (!tail.empty() || mesh::overlay_ipv4(lan_connecting_->target.address)) &&
                  (lan_connecting_->closed_from == lan::Session::Connecting ||
                   lan_connecting_->closed_from == lan::Session::Negotiating) &&
                  mesh::transport_failure(lan_connecting_->error)) {
-        lan_dialog->set_mesh_path_failed(true);
+        if (!tail.empty()) {
+          lan_connecting_.reset();
+          lan_dialog->set_lan_open(false);
+          lan_dialog->set_lan_connecting(false);
+          lan_dialog->set_lan_access_password("");
+          ui_->retrying_tail = true;
+          lan_dialog->invoke_request_lan_connection(UiText(tail), "", false, lan_dialog->get_lan_view_only());
+          ui_->retrying_tail = false;
+          return;
+        }
+        if (IdConnectionsAllowed() && !config_center_->IsSelfHosted() &&
+            !lan_dialog->get_entering_invite()) {
+          mesh_retry_ = MeshRetry{thumbnail_, lan_connecting_->target.address,
+                                  lan_connecting_->target.port, lan_expected_key_,
+                                  lan_dialog->get_lan_view_only()};
+          lan_dialog->set_lan_open(false);
+          lan_dialog->set_lan_access_password("");
+        }
         if (lan_connecting_->closed_from == lan::Session::Connecting &&
             ui_->mesh_client.probe_timed_out &&
             ui_->mesh_client.probe_ip == lan_connecting_->target.address)
@@ -5021,11 +5079,30 @@ void GuiApplication::SyncMainWindow() {
     main->set_release_date(UiText(release_date_));
     main->set_settings_session_active(HasActiveSession());
   }
-  if (mesh_disconnect_pending_ && !ui_->main->get_lan_open() &&
-      !ui_->main->get_connection_dialog_open() && !ui_->main->get_connection_pending() &&
-      ui_->main->get_offline_warning().empty() && !show_offline_warning_window_) {
-    mesh_disconnect_pending_ = false;
-    ui_->main->set_offline_warning("MeshPathLost");
+  // Consume once. Do not let a delayed retry interrupt a newer connection.
+  if (mesh_retry_) {
+    const auto retry = std::move(*mesh_retry_);
+    mesh_retry_.reset();
+    auto& main = ui_->main;
+    if (!stopping_ && !lan_stopping_ && !lan_connecting_ && retry.history == thumbnail_ &&
+        !main->get_lan_open() && !main->get_connection_dialog_open() &&
+        !main->get_connection_pending() && !show_connection_status_window_ &&
+        main->get_offline_warning().empty() && !show_offline_warning_window_) {
+      if (IdConnectionsAllowed() && !config_center_->IsSelfHosted()) {
+        const auto id = mesh::known_public_id(recent_connections_, retry.address, retry.port, retry.pin);
+        const bool known = !id.empty() && id != client_id_;
+        main->invoke_prepare_native_id(known ? UiText(FormatPeerId(id.c_str())) : slint::SharedString{},
+                                       retry.view_only);
+        if (known) {
+          // This uses only the normal ID credential store, never the LAN password.
+          ConnectFromUi(id, retry.view_only);
+        } else {
+          main->set_connection_input_error(UiText("组网不可达，请首次输入对方的 9 位 ID"));
+        }
+      } else {
+        main->set_connection_input_error(UiText("Tailscale 连接已中断"));
+      }
+    }
   }
   if (show_offline_warning_window_) {
     ui_->main->set_offline_warning(UiText(offline_warning_text_));

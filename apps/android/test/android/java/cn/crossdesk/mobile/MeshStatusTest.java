@@ -40,6 +40,16 @@ public class MeshStatusTest {
         assertEquals(1, provider.calls);
     }
 
+    @Test public void onlyNetworkErrorsAllowAutomaticIdRetry() {
+        assertTrue(DirectFailure.offerId("timeout\nWD-IP-DIAL_TIMEOUT · TCP 52888"));
+        assertTrue(DirectFailure.offerId("offline\nWD-IP-MESH_UNAVAILABLE · VPN"));
+        for (String code : new String[]{"AUTH_RESPONSE", "MEDIA_SECURITY", "SESSION_PROTOCOL",
+                "DIAL_FAILED_OTHER", "SESSION_ANSWER"})
+            assertFalse(DirectFailure.offerId("failure\nWD-IP-" + code));
+        assertFalse(DirectFailure.offerId(""));
+        assertFalse(DirectFailure.offerId("cancelled"));
+    }
+
     @Test public void homeRelayAndOutboundActivityDoNotConfirmAnyPath() {
         Provider provider = new Provider();
         assertEquals("", MeshStatus.lookup(provider, "100.64.2.9"));

@@ -61,6 +61,18 @@ def main():
                    ("连接", "Connect"), ("Tailscale",)):
         assert any(label in nodes for label in labels), labels
     assert any(n.get("class") == "android.widget.EditText" for n in nodes.values())
+    def bounds(node):
+        return tuple(map(int, re.findall(r"\d+", node.get("bounds"))))
+
+    # Keep both actions under the full-width address field, away from the switch.
+    picker = bounds(nodes["Tailscale"])
+    field = bounds(next(n for n in nodes.values() if n.get("class") == "android.widget.EditText"))
+    connect = bounds(nodes.get("连接", nodes.get("Connect")))
+    switch = bounds(nodes.get("仅观看", nodes.get("View only")))
+    left, right = sorted((picker, connect))
+    assert switch[3] < field[1] and field[3] < min(picker[1], connect[1]), (picker, switch, field, connect)
+    assert left[2] < right[0] and left[1] == right[1], (left, right)
+    assert left[0] == field[0] and right[2] == field[2], (left, field, right)
     if args.screenshot:
         args.screenshot.write_bytes(subprocess.check_output([*adb, "exec-out", "screencap", "-p"], timeout=15))
     tap(nodes["Tailscale"])

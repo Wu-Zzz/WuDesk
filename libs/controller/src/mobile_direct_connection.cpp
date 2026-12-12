@@ -88,7 +88,8 @@ bool DirectConnection::Start(MiniRtcPeerPtr* peer, const std::string& endpoint,
         detail.clear();
 #ifdef __ANDROID__
       if (status == MiniRtcConnectionFailed && session->observed_host_key.empty() &&
-          (detail.empty() || reason == "UnsupportedNetworkPath" || reason == "IceConnectionTimeout"))
+          (detail.empty() || reason == "UnsupportedNetworkPath" || reason == "IceConnectionTimeout" ||
+           reason == "DirectPortUnreachable"))
         detail = "WD-IP-" + lan::MobileFailureCode(*session);
 #endif
       notify(status, detail);

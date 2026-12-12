@@ -13,6 +13,7 @@
 #include <deque>
 #include <future>
 #include <memory>
+#include <optional>
 #include <string>
 
 #if defined(_WIN32) || (defined(__linux__) && !defined(__OHOS__))
@@ -100,7 +101,14 @@ class GuiRuntime : protected gui_detail::GuiState {
   void ReceiveCloudInvite(const nlohmann::json& message);
   std::shared_ptr<lan::Session> lan_connecting_;
   bool lan_stopping_ = false;
-  bool mesh_disconnect_pending_ = false;
+  struct MeshRetry {
+    std::shared_ptr<Thumbnail> history;
+    std::string address;
+    unsigned port;
+    std::string pin;
+    bool view_only;
+  };
+  std::optional<MeshRetry> mesh_retry_;
   bool stopping_ = false;
   std::chrono::steady_clock::time_point shutdown_report_at_{};
   struct LanController {

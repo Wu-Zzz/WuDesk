@@ -320,28 +320,41 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         viewOnly.setThumbTintList(ColorStateList.valueOf(Color.WHITE));
         viewOnly.setChecked(connectViewOnly);
         viewOnly.setOnCheckedChangeListener((button, checked) -> connectViewOnly = checked);
-        if ("io.github.wuzzz.crossdeskmesh".equals(getPackageName())) {
-            TextView mesh=ui.action("Tailscale",BLUE,()->{
-                hideKeyboard();
-                startActivity(new Intent().setClassName(this,"com.tailscale.ipn.MainActivity"));
-            });
-            mesh.setTextSize(14);
-            mesh.setPadding(dp(12),0,dp(12),0);
-            mesh.setBackground(ui.background(BACKGROUND,12));
-            connectionHeader.addView(mesh,ui.size(-2,48));
-        }
-        connectionHeader.addView(viewOnly, ui.size(-2, 48));
+        LinearLayout.LayoutParams switchParams = ui.size(-2, -2);
+        switchParams.setMarginStart(dp(12));
+        viewOnly.setMinHeight(dp(48));
+        connectionHeader.addView(viewOnly, switchParams);
         connection.addView(connectionHeader, ui.size(-1, -2));
         ui.gap(connection, 12);
-        LinearLayout entry=row();connection.addView(entry,ui.size(-1,54));
+        boolean hasMesh = "io.github.wuzzz.crossdeskmesh".equals(getPackageName());
+        LinearLayout entry = row();
         remote=field(L10n.tr("设备 ID、IP 或域名"), InputType.TYPE_CLASS_TEXT
                 | InputType.TYPE_TEXT_VARIATION_URI | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         remote.setImeOptions(remote.getImeOptions() | android.view.inputmethod.EditorInfo.IME_FLAG_FORCE_ASCII);
-        remote.setTextSize(20);remote.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+        if (!hasMesh) remote.setTextSize(20);
+        remote.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
         remote.setOnFocusChangeListener((view,focused)->{GradientDrawable shape=ui.background(BACKGROUND,12);shape.setStroke(dp(focused?2:1),focused?BLUE:LINE);remote.setBackground(shape);});
         remote.setText(formatId(preferences.getString("lastRemote","")));
-        entry.addView(remote,new LinearLayout.LayoutParams(0,-1,1));
-        TextView connect=ui.primary(L10n.tr("连接"),()->promptConnection(id()));connect.setContentDescription(L10n.tr("连接"));LinearLayout.LayoutParams buttonParams=ui.size(96,54);buttonParams.leftMargin=dp(10);entry.addView(connect,buttonParams);
+        TextView connect = ui.primary(L10n.tr("连接"), () -> promptConnection(id()));
+        connect.setContentDescription(L10n.tr("连接"));
+        if (hasMesh) {
+            connection.addView(remote, ui.size(-1, 54));
+            ui.gap(connection, 12);
+            TextView mesh = ui.action("Tailscale", BLUE, () -> {
+                hideKeyboard();
+                startActivity(new Intent().setClassName(this, "com.tailscale.ipn.MainActivity"));
+            });
+            mesh.setBackground(ui.background(BACKGROUND, 12));
+            mesh.setAutoSizeTextTypeUniformWithConfiguration(12, 16, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+            entry.addView(mesh, new LinearLayout.LayoutParams(0, -1, 1));
+        } else {
+            entry.addView(remote, new LinearLayout.LayoutParams(0, -1, 1));
+        }
+        LinearLayout.LayoutParams buttonParams = hasMesh
+                ? new LinearLayout.LayoutParams(0, -1, 1) : ui.size(96, 54);
+        buttonParams.setMarginStart(dp(hasMesh ? 12 : 10));
+        entry.addView(connect, buttonParams);
+        connection.addView(entry, ui.size(-1, 54));
         Runnable update=()->{connect.setEnabled(!id().isEmpty());connect.setAlpha(id().isEmpty()?.45f:1);};update.run();
         remote.addTextChangedListener(new TextWatcher(){boolean editing;public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){update.run();}public void afterTextChanged(Editable value){if(editing)return;String formatted=formatId(value.toString());if(!formatted.equals(value.toString())){editing=true;int cursor=remote.getSelectionStart(),digits=value.subSequence(0,Math.max(0,cursor)).toString().replaceAll("[^0-9]","").length();remote.setText(formatted);remote.setSelection(Math.min(formatted.length(),digits+Math.max(0,digits-1)/3));editing=false;}}});
         int panelInset = dp(16);
@@ -388,15 +401,6 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if(connectionDialog!=null)connectionDialog.dismiss();
         final String message=pendingConnectionMessage;
         AlertDialog.Builder failure = new AlertDialog.Builder(this);
-        if (!MeshStatus.overlayIp(connectedRemote).isEmpty() && DirectFailure.offerId(message)) {
-            failure.setNegativeButton("改用 ID 连接", (dialog, which) -> {
-                if (session != null || !"home".equals(page)) return;
-                remote.setText("");
-                remote.setHint(L10n.tr("请输入设备 ID、IP 或域名"));
-                remote.requestFocus();
-                ensureSignaling();
-            });
-        }
         connectionDialog=failure.setTitle(L10n.tr("连接提示")).setMessage(message)
                 .setNeutralButton(L10n.tr("复制最近故障信息"),null).setPositiveButton(L10n.tr("确定"),null).create();
         connectionDialog.setOnDismissListener(dialog->connectionDialog=null);
@@ -598,7 +602,25 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if(!preferences.getBoolean("networkConsent",false)){consent(()->connectOrPrompt(target, viewOnly));return;}connectOrPrompt(target, viewOnly);
     }
     private void connectOrPrompt(String id, boolean viewOnly){
+        connectOrPrompt(id, viewOnly, true);
+    }
+    private void connectOrPrompt(String id, boolean viewOnly, boolean preferLan){
+        tailAfterLan = "";
         expectedHostKey=history.fingerprint(serverKey(),id);
+        if (preferLan && "io.github.wuzzz.crossdeskmesh".equals(getPackageName())) {
+            String local = history.localEndpoint(serverKey(), id, expectedHostKey);
+            if (!local.isEmpty()) {
+                String secret;
+                try { secret = history.password(serverKey(), local); }
+                catch (Exception unavailable) { secret = ""; }
+                if (!secret.isEmpty()) {
+                    tailAfterLan = id;
+                    rememberPassword = true;
+                    begin(local, secret, true, viewOnly);
+                    return;
+                }
+            }
+        }
         String stored;
         try{stored=history.password(serverKey(),id);}catch(Exception error){passwordSheet(id,L10n.tr("已保存密码无法读取，请重新输入"),true,viewOnly);return;}
         if(!stored.isEmpty()){rememberPassword=true;begin(id,stored,true,viewOnly);return;}
@@ -642,6 +664,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         window.setGravity(width>=600?Gravity.CENTER:Gravity.BOTTOM);
     }
     private String expectedHostKey = "";
+    private String tailAfterLan = "";
     private void begin(String id,String secret,boolean saved,boolean viewOnly){
         if (session != null) return;
         videoWidth=videoHeight=0;enteredPictureInPicture=false;
@@ -784,6 +807,16 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         disconnectDialog.setCancelable(!pending);
     }
     private void end(String reason){
+        // Only retry foreground transport failures. A native ID can never
+        // re-enter this branch, and each mode reads its own saved password.
+        boolean pathFailed = session != null && foreground && !isFinishing() &&
+                !isInPictureInPictureMode() && DirectFailure.offerId(reason);
+        String retryTail = pathFailed && !ready ? tailAfterLan : "";
+        tailAfterLan = "";
+        boolean meshFailure = pathFailed && !MeshStatus.overlayIp(connectedRemote).isEmpty();
+        boolean retryViewOnly = pathFailed && session.isViewOnly();
+        String fallback = meshFailure ? history.knownPublicId(serverKey(), connectedRemote,
+                ready ? session.verifiedKey : session.expectedKey) : "";
         if (disconnectDialog != null) disconnectDialog.dismiss();
         releaseKeys();
         dismissPrivacyUnlockDialog();
@@ -801,6 +834,23 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if(!foreground)stopSignaling();
         pendingPassword="";remoteClipboard="";hostPlatform="";displays=new JSONArray();ready=false;video=null;controls=null;getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if(closeWindow){finish();return;}
+        if (!retryTail.isEmpty()) {
+            home("");
+            connectOrPrompt(retryTail, retryViewOnly, false);
+            return;
+        }
+        if (meshFailure) {
+            lastConnectionMessage = reason;
+            pendingConnectionMessage = "";
+            home("");
+            if (!fallback.isEmpty() && !fallback.equals(localIdentity)) {
+                promptConnection(fallback, retryViewOnly);
+            } else {
+                remote.requestFocus();
+                remote.setError("组网不可达，请首次输入对方的 9 位 ID");
+            }
+            return;
+        }
         home(reason);
         appUpdates.checkNow();
     }
@@ -1502,7 +1552,9 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if(message.optInt("type",-1)==12){if(!ready)return;videoSettings.receive(message);if(!videoSettings.pending)cancelVideoSettingsTimeout();if(controls!=null)controls.videoSettings(videoSettings);return;}
         JSONObject info=message.optJSONObject("host_info");
         if(info!=null){
-            hostPlatform=info.optString("platform","");JSONArray list=info.optJSONArray("displays");if(list!=null)displays=list;history.metadata(serverKey(),connectedRemote,info.optString("host_name"),hostPlatform);
+            hostPlatform=info.optString("platform","");JSONArray list=info.optJSONArray("displays");if(list!=null)displays=list;
+            history.metadata(serverKey(), connectedRemote, info.optString("host_name"), hostPlatform,
+                    session.verifiedKey, info.optString("wudesk_public_id"));
             if(controls!=null)controls.setHostPlatform(hostPlatform);
             syncKeyboardCapture();
             if(video!=null)video.refreshCursorVisibility();

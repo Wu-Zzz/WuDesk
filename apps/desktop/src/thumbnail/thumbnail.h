@@ -26,6 +26,7 @@ class Thumbnail {
     std::string address;
     unsigned port = 52888;
     std::string fingerprint;
+    std::string public_id{};
   };
   static bool IsLanRecordId(const std::string& id) {
     return id.size() == 68 && id.compare(0, 4, "lan-") == 0 &&

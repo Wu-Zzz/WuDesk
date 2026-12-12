@@ -1,7 +1,27 @@
+#include "mesh_local.h"
 #include "mesh_status.h"
 #include <cassert>
 int main() {
     using namespace mesh;
+    using crossdesk::lan::InterfaceKind;
+    std::vector<crossdesk::lan::Interface> interfaces{
+        {"192.168.8.5", 0, 24, InterfaceKind::Physical},
+        {"10.0.1.1", 0, 8, InterfaceKind::Other}};
+    assert(on_local_network("192.168.8.50", interfaces));
+    for (const auto* rejected : {"192.168.8.5","192.168.9.50","100.80.1.3","10.1.1.2","host.test",""})
+        assert(!on_local_network(rejected, interfaces));
+    struct Saved { struct { std::string address; unsigned port; std::string fingerprint, public_id; } lan; };
+    const std::string pin(64, 'a'), targetIp = "100.80.1.3";
+    std::vector<std::pair<int, Saved>> history{{1, {{targetIp, 52888, pin, "123456789"}}}};
+    assert(known_public_id(history, targetIp, 52888, pin) == "123456789");
+    assert(known_public_id(history, targetIp, 52889, pin).empty());
+    assert(known_public_id(history, targetIp, 52888, "").empty());
+    assert(known_public_id(history, targetIp, 52888, std::string(64,'b')).empty());
+    assert(known_public_id(history, "100.80.1.4", 52888, pin).empty());
+    history.insert(history.begin(), {2, {{targetIp, 52888, pin, "old"}}});
+    assert(known_public_id(history, targetIp, 52888, pin).empty());
+    history.front().second.lan = {"192.168.1.2",52888,pin,"123456789"};
+    assert(known_public_id(history, "192.168.1.2", 52888, pin).empty());
     assert(transport_failure("ConnectionFailed: unreachable"));
     for (auto e : {"InvalidCredentials","FingerprintMissing","HostKeyChanged","Busy","InvalidCertificate"})
         assert(!transport_failure(e));

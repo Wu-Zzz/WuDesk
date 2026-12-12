@@ -3,6 +3,8 @@ export struct MeshPeer { name: string, ip: string, online: bool, recent: bool, k
 export component MeshPanel inherits Rectangle {
     in property <string> status;
     in property <bool> can-login;
+    in property <bool> can-repair;
+    callback repair();
     in property <bool> direct-enabled;
     in property <[MeshPeer]> peers;
     callback close();
@@ -30,6 +32,7 @@ export component MeshPanel inherits Rectangle {
                 Button { text: "关闭"; clicked => { root.close(); } }
             }
             Text { text: root.source-label + root.status; color: #465467; wrap: word-wrap; }
+            if root.can-repair: Button { text: "安装内置组网服务"; clicked => { root.repair(); } }
             if root.can-login: Button { text: "连接 Tailscale"; clicked => { root.login(); } }
             if root.has-login-url: HorizontalLayout {
                 spacing: 8px;

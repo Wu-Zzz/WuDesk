@@ -210,6 +210,18 @@ int main() {
                    parsed_host.i.uses_wayland_pointer,
                "host information should advertise both cursor images and the Wayland pointer");
   crossdesk::FreeRemoteAction(parsed_host);
+  advertised.wudesk_public_id = "123456789";
+  ok &= Expect(parsed_host.from_json(advertised.to_json()) &&
+                   parsed_host.wudesk_public_id == "123456789",
+               "host information preserves an optional public ID");
+  crossdesk::FreeRemoteAction(parsed_host);
+  for (const auto& invalid : {"", "12345", "12345678x", "1234567890"}) {
+    advertised.wudesk_public_id = invalid;
+    ok &= Expect(parsed_host.from_json(advertised.to_json()) &&
+                     parsed_host.wudesk_public_id.empty(),
+                 "invalid or missing hints must not carry over a previous ID");
+    crossdesk::FreeRemoteAction(parsed_host);
+  }
   crossdesk::FreeRemoteAction(advertised);
 
   // The platform is optional metadata, not a requirement for connecting.

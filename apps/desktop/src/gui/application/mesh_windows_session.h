@@ -33,6 +33,14 @@ public:
 
     bool active() const { return process_ && WaitForSingleObject(process_, 0) == WAIT_TIMEOUT; }
 
+    static bool missing_service() {
+        HKEY key = nullptr;
+        const auto status = RegOpenKeyExW(HKEY_LOCAL_MACHINE,
+            L"SYSTEM\\CurrentControlSet\\Services\\Tailscale", 0, KEY_QUERY_VALUE, &key);
+        if (status == ERROR_SUCCESS) RegCloseKey(key);
+        return status == ERROR_FILE_NOT_FOUND;
+    }
+
     static bool owns_service() {
         wchar_t program_files[MAX_PATH];
         const auto length = GetEnvironmentVariableW(L"ProgramW6432", program_files, MAX_PATH);
