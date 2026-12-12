@@ -40,7 +40,7 @@ jobs:
           curl.exe -fsSL --retry 3 -o "$env:RUNNER_TEMP\avd.zip" https://dl.google.com/android/repository/emulator-windows_x64-12414864.zip
           if ($LASTEXITCODE) {throw 'AVD engine download failed'}
           Move-Item "$env:ANDROID_HOME\emulator" "$env:RUNNER_TEMP\sdk-emulator"
-          tar.exe -xf "$env:RUNNER_TEMP\avd.zip" -C "$env:ANDROID_HOME"
+          7z x -y -bso0 "$env:RUNNER_TEMP\avd.zip" "-o$env:ANDROID_HOME"
           if ($LASTEXITCODE) {throw 'AVD engine extraction failed'}
           adb start-server
           $emulator = "$env:ANDROID_HOME\emulator\emulator.exe"
