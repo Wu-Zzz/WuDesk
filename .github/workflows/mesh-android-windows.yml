@@ -52,8 +52,13 @@ jobs:
           go -C ts test -c -o ../control.exe ../mesh/tests/windows_session/control_test.go
           if ($LASTEXITCODE) { throw 'Control build failed' }
           python -m pip install -q pywin32 pillow
-          foreach ($id in @('48936567833','48936571296')) {
-            $name=if ($id -eq '48936567833') {'WuDesk-Android-arm64-unsigned'} else {'WuDesk-Windows-x64'}
+      - name: Download tested build artifacts
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          foreach ($id in @('48939974541','48939978042')) {
+            $name=if ($id -eq '48939974541') {'WuDesk-Android-arm64-unsigned'} else {'WuDesk-Windows-x64'}
             for ($i=0; $i -lt 100; $i++) {
               $assets=gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$id/artifacts" --jq '.artifacts[].name'
               if ($assets -contains $name -or $assets -eq $name) {break}
@@ -62,17 +67,29 @@ jobs:
             gh run download $id -n $name -D bundle -R $env:GITHUB_REPOSITORY
             if ($LASTEXITCODE) {throw 'Candidate missing'}
           }
+      - name: Install WuDesk Windows
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
           $pkg=Resolve-Path bundle/WuDesk-Windows-x64.exe
           if ((Start-Process $pkg '/S' -Wait -PassThru).ExitCode -notin @(0,3010)) {throw 'Install failed'}
-          for ($i=0;$i -lt 240;$i++){
+      - name: Check emulator boot
+        shell: pwsh
+        timeout-minutes: 16
+        run: |
+          adb devices
+          for ($i=0;$i -lt 210;$i++){
             if ((adb shell getprop sys.boot_completed 2>$null) -match '^1') {break}
             Start-Sleep 4
           }
           adb shell getprop ro.product.cpu.abilist
           adb shell getprop sys.boot_completed
           if ((adb shell getprop ro.product.cpu.abilist) -notmatch 'arm64-v8a') {throw 'ARM64 translation missing'}
-          Remove-Item Env:GH_TOKEN
-          python mesh/tests/android_windows/accept.py
+      - name: Connect Android and check live Windows input and video
+        shell: pwsh
+        timeout-minutes: 13
+        run: |
+          python -u mesh/tests/android_windows/accept.py
       - name: Report emulator state
         if: failure()
         shell: pwsh
