@@ -11,9 +11,13 @@ int main() {
   for (auto e : {"Busy","HostKeyChanged:abc","InvalidCertificate","AuthenticationRateLimited",
                  "InvalidCredentials","UnsupportedNetworkPath","IncompatibleProtocol"})
     assert(!RetryMobileDial(s,e));
-  s.dial_retried = true;
+  s.dial_retries = 1;
   assert(!RetryMobileDial(s,"ConnectionTimeout"));
-  s.dial_retried = false;
+  assert(RetryMobileDial(s,"ConnectionFailed: reset"));
+  assert(!RetryMobileDial(s,"InvalidCertificate"));
+  s.dial_retries = 2;
+  assert(!RetryMobileDial(s,"ConnectionFailed: reset"));
+  s.dial_retries = 0;
   s.auth_request = "already-sent";
   assert(!RetryMobileDial(s,"Timeout"));
   s.auth_request.clear();

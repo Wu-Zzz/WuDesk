@@ -6,10 +6,13 @@ namespace crossdesk::lan {
 // An Android VPN can still be bringing up the route on the first socket.
 // Never repeat an authentication request or retry a trust failure.
 inline bool RetryMobileDial(const Session& s, const std::string& reason) {
+  // A cold VPN may consume one dial timeout before the first TCP handshake.
+  // Allow one more pre-auth connection failure, never a third timeout window.
+  const bool timeout = reason == "Timeout" || reason == "ConnectionTimeout";
+  const bool failed = reason == "ConnectionFailed" || reason.rfind("ConnectionFailed: ", 0) == 0;
   return !s.incoming && !s.closing && s.phase == Session::Connecting &&
-         !s.dial_retried && s.auth_request.empty() && !s.password.empty() &&
-         (reason == "Timeout" || reason == "ConnectionTimeout" ||
-          reason == "ConnectionFailed" || reason.rfind("ConnectionFailed: ", 0) == 0) &&
+         s.auth_request.empty() && !s.password.empty() &&
+         ((timeout && s.dial_retries == 0) || (failed && s.dial_retries < 2)) &&
          mesh::overlay_ipv4(s.target.address);
 }
 
