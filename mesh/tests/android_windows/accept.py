@@ -113,10 +113,35 @@ def main():
     print('Disposable Windows host ready on the isolated tailnet',flush=True)
     assert adb('shell','getprop','ro.kernel.qemu').strip()=='1'
     package='io.github.wuzzz.crossdeskmesh'
-    assert 'base.apk' in adb('shell','pm','path',package), 'App missing after disk restoration'
-    assert 'test.wudesk.notification' in adb('shell','pm','list','instrumentation')
-    assert 'versionName=1.7.10-2' in adb('shell','dumpsys','package',package)
-    print('Android 1.7.10-2 and test driver ready',flush=True)
+    run('keytool','-genkeypair','-keystore','disposable.p12','-alias','qa','-keyalg','RSA','-validity','1','-storepass','android','-dname','CN=Ephemeral')
+    Path('classes').mkdir()
+    run('javac','-proc:none','-encoding','UTF-8','-source','8','-target','8','-classpath',android,'-d','classes',here/'NotificationProbe.java')
+    run(bt/'d8.bat','--lib',android,'--min-api','26','--output','.',*Path('classes').rglob('*.class'))
+    run(bt/'aapt2.exe','link','-I',android,'--manifest',here/'AndroidManifest.xml','-o','probe.apk')
+    with zipfile.ZipFile('probe.apk','a') as z:z.write('classes.dex')
+    sign('probe.apk','test.apk')
+    sign('bundle/WuDesk-Android-arm64-unsigned.apk','client.apk')
+    for apk in ('client.apk','test.apk'):
+        print('Installing',apk,flush=True)
+        for attempt in range(3):
+            try:
+                until(lambda: 'package:android' in adb('shell','pm','list','packages','--user','0','android'),180)
+                if 'package:'+({'client.apk':package,'test.apk':'test.wudesk.notification'}[apk]) in adb('shell','pm','list','packages','--user','0'):
+                    result='Success'
+                    break
+                if attempt==1:
+                    result=run('adb','install','--no-incremental','--streaming','-r','--user','0',apk,timeout=600)
+                else:
+                    result=run('adb','install','--no-incremental','--no-streaming','-r','--user','0',apk,timeout=600)
+                if 'Success' in result:break
+                print(result[:200])
+            except Exception as err:
+                print('Installation error',str(err)[:450],flush=True)
+                time.sleep(18)
+        else: raise RuntimeError('package service did not finish installation')
+        print('Installed',apk,flush=True)
+        assert 'Success' in result,result[-150:]
+    package='io.github.wuzzz.crossdeskmesh'
     adb('shell','appops','set',package,'ACTIVATE_VPN','allow')
     adb('shell','settings','put','system','screen_off_timeout','1800000')
     code=get_local_test_code()

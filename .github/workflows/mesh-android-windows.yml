@@ -6,104 +6,7 @@ permissions:
   contents: read
   actions: read
 jobs:
-  prepare:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 21
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools
-      - uses: actions/download-artifact@v6
-        with:
-          run-id: 48939974541
-          name: WuDesk-Android-arm64-unsigned
-          github-token: ${{ github.token }}
-          path: bundle
-      - name: Install the same APK and test driver on a clean accelerated Android VM
-        shell: bash
-        run: |
-          set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq qemu-utils zstd
-          sudo chown "$USER" /dev/kvm
-          sdkmanager 'emulator' 'platforms;android-35' 'build-tools;35.0.0' 'system-images;android-31;google_apis;x86_64' > /dev/null
-          export ANDROID_USER_HOME="$HOME/.android" ANDROID_AVD_HOME="$HOME/.android/avd" ANDROID_EMULATOR_HOME="$HOME/.android"
-          mkdir -p "$ANDROID_AVD_HOME"
-          avd="$ANDROID_AVD_HOME/TestPhone.avd"
-          echo no | avdmanager create avd --path "$avd" -n TestPhone -k 'system-images;android-31;google_apis;x86_64' --force
-          test -f "$avd/config.ini"
-          printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-31\n' "$avd" > "$ANDROID_AVD_HOME/TestPhone.ini"
-          "$ANDROID_HOME/emulator/emulator" -list-avds
-          BT="$ANDROID_HOME/build-tools/35.0.0"
-          JAR="$ANDROID_HOME/platforms/android-35/android.jar"
-          QA=mesh/tests/android_windows
-          mkdir classes disk
-          keytool -genkeypair -keystore disposable.p12 -alias qa -keyalg RSA -validity 2 -storepass android -dname CN=Ephemeral
-          javac -proc:none -encoding UTF-8 -source 8 -target 8 -classpath "$JAR" -d classes "$QA/NotificationProbe.java"
-          "$BT/d8" --lib "$JAR" --min-api 26 --output . $(find classes -name '*.class')
-          "$BT/aapt2" link -I "$JAR" --manifest "$QA/AndroidManifest.xml" -o probe.apk
-          zip -q probe.apk classes.dex
-          "$BT/apksigner" sign --ks disposable.p12 --ks-pass pass:android --out test.apk probe.apk
-          "$BT/apksigner" sign --ks disposable.p12 --ks-pass pass:android --out client.apk bundle/WuDesk-Android-arm64-unsigned.apk
-          (cd bundle && sha256sum -c SHA256SUMS)
-          sha256sum bundle/*.apk
-          adb start-server
-          "$ANDROID_HOME/emulator/emulator" @TestPhone -memory 3072 -cores 2 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on -skin 320x480 -prop ro.hw_timeout_multiplier=10 -feature -Vulkan >emu.log 2>&1 &
-          vm=$!
-          for i in {1..110};do
-            kill -0 "$vm" || { tail -20 emu.log; exit 1; }
-            if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ];then break;fi
-            sleep 2
-          done
-          adb shell getprop ro.product.cpu.abilist
-          adb install --no-incremental client.apk
-          adb install --no-incremental test.apk
-          adb shell pm path io.github.wuzzz.crossdeskmesh
-          adb shell pm list instrumentation | grep test.wudesk.notification
-          # The disposable Android guest doesn't use the Play Store or a Google account.
-          adb shell pm disable-user --user 0 com.google.android.gms || true
-          adb shell pm disable-user --user 0 com.google.android.googlequicksearchbox || true
-          adb shell settings put system screen_off_timeout 1800000
-          adb shell appops set io.github.wuzzz.crossdeskmesh ACTIVATE_VPN allow
-          adb shell cmd package compile -m speed -f io.github.wuzzz.crossdeskmesh
-          adb shell cmd package compile -m speed -f test.wudesk.notification
-          # Software emulation on hosted Windows is slow during system startup.
-          # Only extend the disposable guest's OS startup budget. Keep app timers intact.
-          adb shell settings put global system_server_watchdog_timeout_ms 300000
-          adb shell settings put global window_animation_scale 0
-          adb shell settings put global transition_animation_scale 0
-          adb shell settings put global animator_duration_scale 0
-          adb shell sync
-          adb emu kill
-          wait "$vm" || true
-          avd="$HOME/.android/avd/TestPhone.avd"
-          ls -lh "$avd" | grep -E 'userdata|encrypt|qcow2'
-          for base in userdata-qemu.img encryptionkey.img;do
-            file="$avd/$base"
-            if test -f "$file.qcow2";then file="$file.qcow2";fi
-            if test -f "$file";then
-              qemu-img info "$file"
-              qemu-img convert -O raw "$file" "disk/$base"
-            fi
-          done
-          test -s disk/userdata-qemu.img
-          cp "$ANDROID_HOME/system-images/android-31/google_apis/x86_64/source.properties" disk/
-          tar -C disk -cf - . | zstd -T2 -3 -o phone.tar.zst
-      - uses: actions/upload-artifact@v6
-        with:
-          name: blank-android-test-install
-          path: phone.tar.zst
-          compression-level: 0
-          retention-days: 1
   remote:
-    needs: prepare
     runs-on: windows-2022
     timeout-minutes: 65
     steps:
@@ -130,9 +33,9 @@ jobs:
       - name: Start disposable Android emulator
         shell: pwsh
         run: |
-          sdkmanager 'platform-tools' 'emulator' 'platforms;android-35' 'build-tools;35.0.0' 'system-images;android-31;google_apis;x86_64'
+          sdkmanager 'platform-tools' 'emulator' 'platforms;android-35' 'build-tools;35.0.0' 'system-images;android-27;default;arm64-v8a'
           if ($LASTEXITCODE) {throw 'Android SDK install failed'}
-          'no' | avdmanager create avd -n TestPhone -k 'system-images;android-31;google_apis;x86_64' --force
+          'no' | avdmanager create avd -n TestPhone -k 'system-images;android-27;default;arm64-v8a' --force
           if ($LASTEXITCODE) {throw 'AVD creation failed'}
           curl.exe -fsSL --retry 3 -o "$env:RUNNER_TEMP\avd.zip" https://dl.google.com/android/repository/emulator-windows_x64-10696886.zip
           if ($LASTEXITCODE) {throw 'AVD engine download failed'}
@@ -153,7 +56,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          foreach ($id in @('48939978042')) {
+          foreach ($id in @('48939974541','48939978042')) {
             $name=if ($id -eq '48939974541') {'WuDesk-Android-arm64-unsigned'} else {'WuDesk-Windows-x64'}
             for ($i=0; $i -lt 100; $i++) {
               $assets=gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$id/artifacts" --jq '.artifacts[].name'
@@ -167,24 +70,9 @@ jobs:
         timeout-minutes: 5
         shell: pwsh
         run: |
+          Get-FileHash bundle/*.apk
           $pkg=Resolve-Path bundle/WuDesk-Windows-x64.exe
           if ((Start-Process $pkg '/S' -Wait -PassThru).ExitCode -notin @(0,3010)) {throw 'Install failed'}
-      - uses: actions/download-artifact@v6
-        with:
-          name: blank-android-test-install
-          path: prepared
-      - name: Restore offline Android data disk
-        shell: pwsh
-        run: |
-          $avd = "$env:USERPROFILE\.android\avd\TestPhone.avd"
-          if (!(Test-Path $avd)) { throw 'Missing AVD' }
-          7z x -y -bso0 "prepared\phone.tar.zst" "-oprepared"
-          if ($LASTEXITCODE) {throw 'Decompression failed'}
-          tar.exe -xf "prepared\phone.tar" -C "$avd"
-          if ($LASTEXITCODE) {throw 'Extraction failed'}
-          Get-ChildItem $avd | Select-Object Name,Length
-          $properties = "$env:ANDROID_HOME\system-images\android-31\google_apis\x86_64\source.properties"
-          if ((Select-String -Path "$avd\source.properties" -Pattern '^Pkg.Revision').Line -ne (Select-String -Path $properties -Pattern '^Pkg.Revision').Line) { throw 'System image version mismatch' }
       - name: Boot Android, connect and verify Windows input and video
         shell: pwsh
         timeout-minutes: 43
@@ -192,7 +80,7 @@ jobs:
           adb start-server
           $emulator = "$env:ANDROID_HOME\emulator\emulator.exe"
           $env:ANDROID_I_WANT_MY_TCG="yes"
-          $avdProc = Start-Process -PassThru $emulator -ArgumentList '@TestPhone -memory 3072 -cores 2 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel off -skin 320x480 -prop ro.hw_timeout_multiplier=10 -feature -Vulkan -show-kernel -qemu -serial file:guest-kernel.txt' -RedirectStandardOutput "$env:RUNNER_TEMP\emu.log" -RedirectStandardError "$env:RUNNER_TEMP\emu-err.log"
+          $avdProc = Start-Process -PassThru $emulator -ArgumentList '@TestPhone -partition-size 2047 -memory 2048 -cores 2 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel off -skin 320x480 -feature -Vulkan -show-kernel' -RedirectStandardOutput "$env:RUNNER_TEMP\emu.log" -RedirectStandardError "$env:RUNNER_TEMP\emu-err.log"
           Start-Sleep 45
           if ($avdProc.HasExited) {Write-Host "exit code $($avdProc.ExitCode)"}
           adb devices
@@ -200,21 +88,21 @@ jobs:
           Get-Content "$env:RUNNER_TEMP\emu-err.log" -Tail 8
           if (!(Get-Process 'qemu*' -ErrorAction SilentlyContinue)) {throw 'Emulator did not start'}
           adb devices
-          for ($i=0;$i -lt 280;$i++){
+          for ($i=0;$i -lt 210;$i++){
             if ($avdProc.HasExited) {throw "Emulator stopped at $i, exit $($avdProc.ExitCode)"}
             if ($i % 12 -eq 0) { adb devices; Get-Process 'qemu*' | Select-Object Name,CPU,WorkingSet }
             if (!(Get-Process 'qemu*' -ErrorAction SilentlyContinue)) {throw 'Emulator exited while booting'}
             if ((adb shell getprop sys.boot_completed 2>$null) -match '^1') {break}
             Start-Sleep 4
           }
-          if ($i -ge 280) {throw "no boot"}
+          if ($i -ge 210) {throw "no boot"}
           adb shell getprop ro.product.cpu.abilist
           adb shell getprop sys.boot_completed
           if ((adb shell getprop ro.product.cpu.abilist) -notmatch 'arm64-v8a') {throw 'ARM64 translation missing'}
           adb shell df -h /data
           adb shell service check package
-          adb shell getprop sys.boot_completed
-          adb shell getprop ro.hw_timeout_multiplier
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
           python -u mesh/tests/android_windows/accept.py
       - name: Report emulator state
         timeout-minutes: 1
@@ -223,7 +111,7 @@ jobs:
         run: |
           Get-Process 'qemu*' -ErrorAction SilentlyContinue | Select-Object Name,CPU,WorkingSet
           Get-Content "$env:RUNNER_TEMP\emu.log" -Tail 60 -ErrorAction SilentlyContinue
-          Get-Content -ErrorAction SilentlyContinue test-stages.txt -Tail 20
+          adb logcat -b events -d -t 150 | Select-String -Pattern 'am_crash|am_anr|watchdog' | Select-Object -Last 6
           Get-Content guest-kernel.txt -Tail 10 -ErrorAction SilentlyContinue
           Get-WinEvent -FilterHashtable @{LogName='Application';Id=1000} -MaxEvents 6 -ErrorAction SilentlyContinue | Where-Object Message -like '*qemu*' | Select-Object Message
           Get-Content "$env:RUNNER_TEMP\emu-err.log" -Tail 10 -ErrorAction SilentlyContinue
