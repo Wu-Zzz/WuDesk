@@ -6,6 +6,29 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class RememberDirectPasswordTest {
+    @Test public void nativeIdIsBoundToAuthenticatedEndpointAndServer() throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        RecentConnections history = new RecentConnections(context);
+        String server = "api.crossdesk.cn:9099", id = "100.100.10.19:52888";
+        String pin = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        String changed = "1" + pin.substring(1);
+        try {
+            history.save(server, id, "peer", "windows", false, "", pin);
+            assertEquals("", history.knownPublicId(server, id, pin));
+            history.metadata(server, id, "peer", "windows", changed, "123456789");
+            assertEquals("", history.knownPublicId(server, id, pin));
+            history.metadata(server, id, "peer", "windows", pin, "123456789");
+            assertEquals("123456789", history.knownPublicId(server, id, pin));
+            assertEquals("", history.password(server, id));
+            assertEquals("", history.knownPublicId(server, id, changed));
+            assertEquals("", history.knownPublicId("another.invalid:9099", id, pin));
+            history.save(server, id, "peer", "windows", false, "", changed);
+            assertEquals("", history.knownPublicId(server, id, changed));
+        } finally {
+            history.delete(server, id);
+        }
+    }
+
     @Test public void reuseOnlyForTheSameEndpointWithAnExplicitOptIn() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         String server = "remember-test.invalid:9099";

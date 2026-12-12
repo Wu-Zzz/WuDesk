@@ -635,7 +635,7 @@ void GuiRuntime::HandleRecentConnections() {
       const Thumbnail::LanTarget target =
           direct ? Thumbnail::LanTarget{direct->target.address,
                                         direct->target.port,
-                                        direct->channel->peer_fingerprint}
+                                        direct->channel->peer_fingerprint, props->MeshPublicId()}
                  : Thumbnail::LanTarget{};
       const auto& record_id = props->DeviceRecordId();
       if (props->history_store_ && props->history_store_->SaveToThumbnail(

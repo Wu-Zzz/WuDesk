@@ -9,10 +9,15 @@ final class DirectFailure {
     private DirectFailure() {}
 
     static boolean offerId(String message) {
-        return message.contains("\nWD-IP-MESH_UNAVAILABLE") || message.contains("\nWD-IP-DIAL_TIMEOUT") ||
-               message.contains("\nWD-IP-DIAL_FAILED") || message.contains("\nWD-IP-SESSION_TIMEOUT") ||
-               message.contains("\nWD-IP-NETWORK_CHANGED") || message.contains("\nWD-IP-MEDIA_PATH") ||
-               message.contains("\nWD-IP-HEARTBEAT") || message.contains("\nWD-IP-DISCONNECTED");
+        if (message == null || message.isEmpty()) return false;
+        String[] lines = message.split("\n", 3);
+        if (lines.length < 2) return false;
+        return switch (lines[1].split(" ", 2)[0]) {
+            case "WD-IP-MESH_UNAVAILABLE", "WD-IP-DIAL_TIMEOUT", "WD-IP-DIAL_FAILED",
+                    "WD-IP-SESSION_TIMEOUT", "WD-IP-NETWORK_CHANGED", "WD-IP-MEDIA_PATH",
+                    "WD-IP-HEARTBEAT", "WD-IP-DISCONNECTED" -> true;
+            default -> false;
+        };
     }
 
     static String describe(Context context, String target, String code) {

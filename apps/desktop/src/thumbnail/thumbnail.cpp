@@ -360,8 +360,11 @@ bool Thumbnail::WriteRecord(const RecentConnection& connection, std::optional<Fi
   }
   record["kind"] = connection.lan.address.empty() ? "cloud_id" : "lan_direct";
   record["lan"] = {{"address", connection.lan.address}, {"port", connection.lan.port}};
-  if (lan::IsIpAddress(connection.lan.address) && lan::ValidFingerprint(connection.lan.fingerprint))
+  if (lan::IsIpAddress(connection.lan.address) && lan::ValidFingerprint(connection.lan.fingerprint)) {
     record["ip_spki"] = connection.lan.fingerprint;
+    if (IsRemoteId(connection.lan.public_id))
+      record["wudesk_public_id"] = connection.lan.public_id;
+  }
   if (connection.remember_password) {
     if (lan::IsDnsName(connection.lan.address)) {
       if (!lan::ValidFingerprint(connection.lan.fingerprint)) return false;
@@ -450,6 +453,9 @@ bool Thumbnail::ReadRecord(const std::filesystem::path& path,
     const bool domain = lan::IsDnsName(connection->lan.address);
     if (!domain && kind == "lan_direct" && lan::ValidFingerprint(record.value("ip_spki", "")))
       connection->lan.fingerprint = record.at("ip_spki");
+    if (!connection->lan.fingerprint.empty() && record.contains("wudesk_public_id") &&
+        record["wudesk_public_id"].is_string() && IsRemoteId(record["wudesk_public_id"].get<std::string>()))
+      connection->lan.public_id = record["wudesk_public_id"].get<std::string>();
     const bool metadata_only = mode == ReadMode::Metadata || mode == ReadMode::Edit;
     const auto store = record.value("credential_store", "");
     if (record.value("version", 0) >= 4) {

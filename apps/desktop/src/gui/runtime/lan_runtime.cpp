@@ -184,12 +184,15 @@ void GuiRuntime::InitializeLan() {
     } else if (auto props = FindRemoteSession(session->key)) {
       const auto& error = session->error;
       if (!stopping_ && !lan_stopping_ && !props->wall_managed_ && !props->closing_ &&
-          session != lan_connecting_ && session->closed_from >= lan::Session::Preparing &&
+          !props->used_temporary_password_ && session->closed_from == lan::Session::Connected &&
+          session != lan_connecting_ &&
           mesh::overlay_ipv4(session->target.address) &&
           (error == "InterfaceRemoved" || error == "HeartbeatTimeout" ||
            error == "ConnectionClosed" || error == "IceConnectionTimeout" ||
            error == "Timeout" || error == "SignalSendFailed"))
-        mesh_disconnect_pending_ = true;
+        mesh_retry_ = MeshRetry{props->history_store_, session->target.address,
+                                session->target.port, session->channel->peer_fingerprint,
+                                props->view_only_.load()};
       CloseRemoteSession(props);
     }
   };

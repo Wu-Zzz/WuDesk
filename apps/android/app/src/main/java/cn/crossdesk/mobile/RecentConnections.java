@@ -55,6 +55,49 @@ final class RecentConnections {
         }
         return "";
     }
+    // Only try a LAN address the user has already authenticated, on a
+    // directly connected Wi-Fi/Ethernet subnet, using its own stored secret.
+    @SuppressWarnings("deprecation")
+    String localEndpoint(String server, String target, String pin) {
+        if (MeshStatus.overlayIp(target).isEmpty() || !pin.matches("[0-9a-f]{64}")) return "";
+        JSONArray records = list(server);
+        try {
+            android.net.ConnectivityManager cm = context.getSystemService(android.net.ConnectivityManager.class);
+            for (android.net.Network network : cm.getAllNetworks()) {
+                android.net.NetworkCapabilities caps = cm.getNetworkCapabilities(network);
+                if (caps == null || !caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_VPN) ||
+                        !(caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ||
+                          caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET))) continue;
+                android.net.LinkProperties links = cm.getLinkProperties(network);
+                if (links == null) continue;
+                for (int i = 0; i < records.length(); i++) {
+                    JSONObject item = records.optJSONObject(i);
+                    if (item == null || !item.optBoolean("remember") || !pin.equals(item.optString("spki"))) continue;
+                    String endpoint = item.optString("id");
+                    int colon = endpoint.indexOf(':');
+                    if (colon < 0 || !endpoint.substring(0, colon).matches("[0-9]{1,3}([.][0-9]{1,3}){3}")) continue;
+                    java.net.InetAddress dest = java.net.InetAddress.getByName(endpoint.substring(0, colon));
+                    if (!dest.isSiteLocalAddress()) continue;
+                    for (android.net.LinkAddress source : links.getLinkAddresses()) {
+                        if (!(source.getAddress() instanceof java.net.Inet4Address) ||
+                                source.getAddress().equals(dest) || source.getPrefixLength() < 1) continue;
+                        int difference = java.nio.ByteBuffer.wrap(source.getAddress().getAddress()).getInt()
+                                ^ java.nio.ByteBuffer.wrap(dest.getAddress()).getInt();
+                        if ((difference >>> (32 - source.getPrefixLength())) == 0) return endpoint;
+                    }
+                }
+            }
+        } catch (Exception unavailable) { /* Keep the requested Tailscale address. */ }
+        return "";
+    }
+    String knownPublicId(String server, String endpoint, String pin) {
+        if (!"api.crossdesk.cn:9099".equalsIgnoreCase(server) ||
+                MeshStatus.overlayIp(endpoint).isEmpty() || !pin.matches("[0-9a-f]{64}")) return "";
+        JSONObject item = find(list(server), endpoint);
+        if (item == null || !pin.equals(item.optString("spki"))) return "";
+        String id = item.optString("wudesk_public_id");
+        return id.matches("[0-9]{9}") ? id : "";
+    }
     boolean remembersPassword(String server,String id){
         JSONObject item = find(list(server), id);
         return item != null && item.optBoolean("remember");
@@ -155,6 +198,7 @@ final class RecentConnections {
         JSONArray old = list(server);
         JSONObject item = find(old, id);
         if (item == null) item = new JSONObject().put("id", id).put("name", id);
+        if (!pin.equals(item.optString("spki")) || pin.isEmpty()) item.remove("wudesk_public_id");
         String oldRef=item.optString("credentialRef");
         String newRef = "";
         if (bind && remember) {
@@ -188,12 +232,15 @@ final class RecentConnections {
             }
         }
     }
-    void metadata(String server,String id,String name,String platform){
+    void metadata(String server,String id,String name,String platform,String pin,String publicId){
         JSONArray all=list(server);
         JSONObject item = find(all, id);
         if (item == null) return;
         try {
             if (!name.trim().isEmpty()) item.put("name", name.trim());
+            if ("api.crossdesk.cn:9099".equalsIgnoreCase(server) && id.contains(":") &&
+                    pin.matches("[0-9a-f]{64}") && pin.equals(item.optString("spki")) &&
+                    publicId.matches("[0-9]{9}")) item.put("wudesk_public_id",publicId);
             item.put("platform", platform);
         } catch (JSONException ignored) { return; }
         preferences.edit().putString(key(server),all.toString()).apply();

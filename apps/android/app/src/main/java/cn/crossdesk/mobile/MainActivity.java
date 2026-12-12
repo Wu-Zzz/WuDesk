@@ -401,15 +401,6 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if(connectionDialog!=null)connectionDialog.dismiss();
         final String message=pendingConnectionMessage;
         AlertDialog.Builder failure = new AlertDialog.Builder(this);
-        if (!MeshStatus.overlayIp(connectedRemote).isEmpty() && DirectFailure.offerId(message)) {
-            failure.setNegativeButton("改用 ID 连接", (dialog, which) -> {
-                if (session != null || !"home".equals(page)) return;
-                remote.setText("");
-                remote.setHint(L10n.tr("请输入设备 ID、IP 或域名"));
-                remote.requestFocus();
-                ensureSignaling();
-            });
-        }
         connectionDialog=failure.setTitle(L10n.tr("连接提示")).setMessage(message)
                 .setNeutralButton(L10n.tr("复制最近故障信息"),null).setPositiveButton(L10n.tr("确定"),null).create();
         connectionDialog.setOnDismissListener(dialog->connectionDialog=null);
@@ -611,7 +602,25 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if(!preferences.getBoolean("networkConsent",false)){consent(()->connectOrPrompt(target, viewOnly));return;}connectOrPrompt(target, viewOnly);
     }
     private void connectOrPrompt(String id, boolean viewOnly){
+        connectOrPrompt(id, viewOnly, true);
+    }
+    private void connectOrPrompt(String id, boolean viewOnly, boolean preferLan){
+        tailAfterLan = "";
         expectedHostKey=history.fingerprint(serverKey(),id);
+        if (preferLan && "io.github.wuzzz.crossdeskmesh".equals(getPackageName())) {
+            String local = history.localEndpoint(serverKey(), id, expectedHostKey);
+            if (!local.isEmpty()) {
+                String secret;
+                try { secret = history.password(serverKey(), local); }
+                catch (Exception unavailable) { secret = ""; }
+                if (!secret.isEmpty()) {
+                    tailAfterLan = id;
+                    rememberPassword = true;
+                    begin(local, secret, true, viewOnly);
+                    return;
+                }
+            }
+        }
         String stored;
         try{stored=history.password(serverKey(),id);}catch(Exception error){passwordSheet(id,L10n.tr("已保存密码无法读取，请重新输入"),true,viewOnly);return;}
         if(!stored.isEmpty()){rememberPassword=true;begin(id,stored,true,viewOnly);return;}
@@ -655,6 +664,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         window.setGravity(width>=600?Gravity.CENTER:Gravity.BOTTOM);
     }
     private String expectedHostKey = "";
+    private String tailAfterLan = "";
     private void begin(String id,String secret,boolean saved,boolean viewOnly){
         if (session != null) return;
         videoWidth=videoHeight=0;enteredPictureInPicture=false;
@@ -797,6 +807,16 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         disconnectDialog.setCancelable(!pending);
     }
     private void end(String reason){
+        // Only retry foreground transport failures. A native ID can never
+        // re-enter this branch, and each mode reads its own saved password.
+        boolean pathFailed = session != null && foreground && !isFinishing() &&
+                !isInPictureInPictureMode() && DirectFailure.offerId(reason);
+        String retryTail = pathFailed && !ready ? tailAfterLan : "";
+        tailAfterLan = "";
+        boolean meshFailure = pathFailed && !MeshStatus.overlayIp(connectedRemote).isEmpty();
+        boolean retryViewOnly = pathFailed && session.isViewOnly();
+        String fallback = meshFailure ? history.knownPublicId(serverKey(), connectedRemote,
+                ready ? session.verifiedKey : session.expectedKey) : "";
         if (disconnectDialog != null) disconnectDialog.dismiss();
         releaseKeys();
         dismissPrivacyUnlockDialog();
@@ -814,6 +834,23 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if(!foreground)stopSignaling();
         pendingPassword="";remoteClipboard="";hostPlatform="";displays=new JSONArray();ready=false;video=null;controls=null;getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if(closeWindow){finish();return;}
+        if (!retryTail.isEmpty()) {
+            home("");
+            connectOrPrompt(retryTail, retryViewOnly, false);
+            return;
+        }
+        if (meshFailure) {
+            lastConnectionMessage = reason;
+            pendingConnectionMessage = "";
+            home("");
+            if (!fallback.isEmpty() && !fallback.equals(localIdentity)) {
+                promptConnection(fallback, retryViewOnly);
+            } else {
+                remote.requestFocus();
+                remote.setError("组网不可达，请首次输入对方的 9 位 ID");
+            }
+            return;
+        }
         home(reason);
         appUpdates.checkNow();
     }
@@ -1515,7 +1552,9 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if(message.optInt("type",-1)==12){if(!ready)return;videoSettings.receive(message);if(!videoSettings.pending)cancelVideoSettingsTimeout();if(controls!=null)controls.videoSettings(videoSettings);return;}
         JSONObject info=message.optJSONObject("host_info");
         if(info!=null){
-            hostPlatform=info.optString("platform","");JSONArray list=info.optJSONArray("displays");if(list!=null)displays=list;history.metadata(serverKey(),connectedRemote,info.optString("host_name"),hostPlatform);
+            hostPlatform=info.optString("platform","");JSONArray list=info.optJSONArray("displays");if(list!=null)displays=list;
+            history.metadata(serverKey(), connectedRemote, info.optString("host_name"), hostPlatform,
+                    session.verifiedKey, info.optString("wudesk_public_id"));
             if(controls!=null)controls.setHostPlatform(hostPlatform);
             syncKeyboardCapture();
             if(video!=null)video.refreshCursorVisibility();

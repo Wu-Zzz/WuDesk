@@ -479,6 +479,8 @@ std::string RemoteAction::ToJson(const RemoteAction& action) {
           {"supports_file_clipboard", action.i.supports_file_clipboard},
           {"file_clipboard_version", action.i.file_clipboard_version},
           {"supports_cursor_image", action.i.supports_cursor_image}};
+      if (!action.wudesk_public_id.empty())
+        object["host_info"]["wudesk_public_id"] = action.wudesk_public_id;
       if (action.lock_on_disconnect.has_value()) {
         object["host_info"]["lock_on_disconnect"] = *action.lock_on_disconnect;
         if (action.other_controllers_connected) object["host_info"]["other_controllers_connected"] = true;
@@ -824,6 +826,13 @@ bool RemoteAction::FromJson(const std::string& json_string,
         ResetHostInfo(output.i);
         owns_host_info = true;
         const auto& host_info_object = object.at("host_info");
+        output.wudesk_public_id.clear();
+        const auto id = host_info_object.find("wudesk_public_id");
+        if (id != host_info_object.end() && id->is_string()) {
+          const auto& value = id->get_ref<const std::string&>();
+          if (value.size() == 9 && value.find_first_not_of("0123456789") == std::string::npos)
+            output.wudesk_public_id = value;
+        }
         output.lock_on_disconnect.reset();
         if (auto it = host_info_object.find("lock_on_disconnect"); it != host_info_object.end() && it->is_boolean())
           output.lock_on_disconnect = it->get<bool>();

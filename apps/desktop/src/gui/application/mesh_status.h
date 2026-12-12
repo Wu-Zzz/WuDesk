@@ -37,6 +37,24 @@ struct Status {
               (!have_node_key && !control_unreachable && delayed)));
     }
 };
+// Only the most recent authenticated endpoint in the current history can
+// select an ID. Names, Tailscale addresses alone and stale certificates are
+// never sufficient. A changed endpoint requires a fresh successful IP login.
+template<class History>
+std::string known_public_id(const History& history, const std::string& address,
+                            unsigned port, const std::string& pin) {
+    if (!overlay_ipv4(address) || pin.size() != 64 ||
+        pin.find_first_not_of("0123456789abcdef") != std::string::npos) return {};
+    for (const auto& [_, record] : history) {
+        const auto& peer = record.lan;
+        if (peer.address != address || peer.port != port) continue;
+        if (peer.fingerprint != pin || peer.public_id.size() != 9 ||
+            peer.public_id.find_first_not_of("0123456789") != std::string::npos) return {};
+        return peer.public_id;
+    }
+    return {};
+}
+
 inline bool transport_failure(std::string_view error) {
     return error == "Timeout" || error == "ConnectionTimeout" || error == "IceConnectionTimeout" ||
            error == "DirectPortUnreachable" || error == "ConnectionFailed" ||

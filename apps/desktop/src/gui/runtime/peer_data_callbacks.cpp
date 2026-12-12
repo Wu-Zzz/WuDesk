@@ -593,6 +593,9 @@ void PeerEventHandler::OnReceiveDataBuffer(
       if (props && source_id == props->control_data_label_) {
         std::lock_guard lock(props->remote_version_mutex_);
         props->remote_host_info_received_ = true;
+        if (props->lan_session_ && !props->used_temporary_password_ &&
+            !remote_action.wudesk_public_id.empty())
+          props->mesh_public_id_ = remote_action.wudesk_public_id;
         props->lock_on_disconnect_ = remote_action.lock_on_disconnect;
         props->other_controllers_connected_ = remote_action.other_controllers_connected;
         props->wayland_share_ended_ = remote_action.i.wayland_share_ended;

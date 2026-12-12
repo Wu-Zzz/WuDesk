@@ -626,7 +626,7 @@ export component MainWindow inherits Window {
     pure callback parse-invite-uses(string) -> int;
     pure callback is-invite(string) -> bool;
     private property <bool> displaying-invite: root.show-invite && root.invite-id != "";
-    private property <bool> entering-invite: root.is-invite(root.lan-open ? root.lan-access-password : root.connection-password);
+    out property <bool> entering-invite: root.is-invite(root.lan-open ? root.lan-access-password : root.connection-password);
     changed displaying-invite => {
         if root.copy-target == CopyTarget.password { root.copy-feedback = CopyFeedback.idle; }
     }
@@ -723,7 +723,7 @@ export component MainWindow inherits Window {
             root.request-lan-connection(root.remote-id-input, "", false, root.connect-view-only);
         } else { root.connect-requested(root.remote-id-input); }
     }
-    private property <bool> lan-view-only;
+    out property <bool> lan-view-only;
     public function request-lan-connection(address: string, password: string, remember: bool, view-only: bool) {
         if !root.ip-direct-enabled || root.connection-pending || root.lan-connecting || root.lan-open { return; }
         root.lan-access-password = password;
@@ -801,10 +801,6 @@ export component MainWindow inherits Window {
     in-out property <bool> lan-remember-password;
     in-out property <string> lan-new-password;
     in-out property <string> lan-message;
-    in property <bool> mesh-path-failed;
-    private property <bool> offer-id-retry: root.lan-open && !root.lan-connecting
-        && root.mesh-path-failed && !root.gallery-mode && !root.id-connections-blocked
-        && root.lan-key-change == "";
     in-out property <string> lan-key-change;
     callback lan-reset-password;
     callback lan-copy-text(string) -> bool;
@@ -831,11 +827,11 @@ export component MainWindow inherits Window {
             root.lan-access-password = "";
         } else { root.connection-submit-password(root.connection-password, !root.entering-invite && root.connection-remember-password); }
     }
-    function switch-to-native-id() {
-        if root.lan-open { root.cancel-connection-prompt(); }
-        root.offline-warning = "";
+    public function prepare-native-id(id: string, view-only: bool) {
         root.select-connection-mode(false);
+        root.connect-view-only = view-only;
         root.reset-remote-id();
+        root.remote-id-input = id;
     }
     function cancel-connection-prompt() {
         if root.lan-open {
@@ -3190,9 +3186,8 @@ export component MainWindow inherits Window {
         TouchArea { clicked => { focus-sink.focus(); } }
         warning-dialog := DialogSurface {
             private property <bool> pairing: root.offline-warning == "";
-            private property <bool> lost-mesh: root.offline-warning == "MeshPathLost";
             x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
-            width: min(self.pairing || self.lost-mesh ? 360px : root.compact-language ? 270px : 320px, parent.width - 40px);
+            width: min(self.pairing ? 360px : root.compact-language ? 270px : 320px, parent.width - 40px);
             height: warning-content.preferred-height;
             warning-content := VerticalLayout {
                 padding: 24px;
@@ -3204,8 +3199,7 @@ export component MainWindow inherits Window {
                     horizontal-alignment: center; wrap: word-wrap;
                 }
                 Text {
-                    text: warning-dialog.lost-mesh ? "Tailscale 连接已中断。"
-                        : warning-dialog.pairing ? TrustStrings.pairing-required : root.offline-warning;
+                    text: warning-dialog.pairing ? TrustStrings.pairing-required : root.offline-warning;
                     color: WorkbenchStyle.text;
                     font-size: warning-dialog.pairing ? 14px : 13px;
                     font-family: "CrossDesk Message Spacing";
@@ -3213,10 +3207,6 @@ export component MainWindow inherits Window {
                 }
                 HorizontalLayout {
                     alignment: center; spacing: 8px;
-                    if warning-dialog.lost-mesh && !root.id-connections-blocked: WorkbenchButton {
-                        width: 120px; height: 32px; text: "改用 ID 连接";
-                        clicked => { root.switch-to-native-id(); }
-                    }
                     WorkbenchButton {
                         width: max(112px, self.content-width); height: 32px;
                         primary: true; text: UiStrings.ok;
@@ -3306,11 +3296,6 @@ export component MainWindow inherits Window {
                 private property <length> trust-space: self.available-width - 112px - 2 * self.spacing;
                 private property <length> fingerprint-width: min(self.trust-space / 2, max(112px, fingerprint-label.preferred-width + 20px));
                 private property <length> pair-limit: (self.available-width - self.spacing) / 2;
-                if root.offer-id-retry: WorkbenchButton {
-                    width: min(parent.trust-space / 2, 116px);
-                    text: "改用 ID 连接";
-                    clicked => { root.switch-to-native-id(); }
-                }
                 if root.lan-open && root.lan-key-change != "": WorkbenchButton {
                     width: parent.fingerprint-width;
                     text: GalleryStrings.texts[224];
@@ -3322,7 +3307,7 @@ export component MainWindow inherits Window {
                     clicked => { root.cancel-connection-prompt(); }
                 }
                 if root.prompt-password-required && !root.prompt-validating: WorkbenchButton {
-                    width: min(root.offer-id-retry ? parent.trust-space / 2 : root.lan-open && root.lan-key-change != "" ? parent.trust-space - parent.fingerprint-width : parent.pair-limit,
+                    width: min(root.lan-open && root.lan-key-change != "" ? parent.trust-space - parent.fingerprint-width : parent.pair-limit,
                         max(112px, self.content-width));
                     primary: true; text: root.lan-open && root.lan-key-change != "" ? GalleryStrings.texts[223] : root.entering-invite ? UiStrings.connect : UiStrings.ok;
                     enabled: !root.lan-open ? (root.connection-password.character-count > 0 && (root.connection-password.character-count <= 6 || root.entering-invite)) : (root.lan-retry-after == 0 && (root.lan-access-password.character-count == 6 || root.entering-invite));
