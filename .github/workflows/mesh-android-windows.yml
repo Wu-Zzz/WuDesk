@@ -33,13 +33,13 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq qemu-utils zstd
           sudo chown "$USER" /dev/kvm
-          sdkmanager 'emulator' 'platforms;android-35' 'build-tools;35.0.0' 'system-images;android-30;google_apis;x86_64' > /dev/null
+          sdkmanager 'emulator' 'platforms;android-35' 'build-tools;35.0.0' 'system-images;android-33;google_apis;x86_64' > /dev/null
           export ANDROID_USER_HOME="$HOME/.android" ANDROID_AVD_HOME="$HOME/.android/avd" ANDROID_EMULATOR_HOME="$HOME/.android"
           mkdir -p "$ANDROID_AVD_HOME"
           avd="$ANDROID_AVD_HOME/TestPhone.avd"
-          echo no | avdmanager create avd --path "$avd" -n TestPhone -k 'system-images;android-30;google_apis;x86_64' --force
+          echo no | avdmanager create avd --path "$avd" -n TestPhone -k 'system-images;android-33;google_apis;x86_64' --force
           test -f "$avd/config.ini"
-          printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-30\n' "$avd" > "$ANDROID_AVD_HOME/TestPhone.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-33\n' "$avd" > "$ANDROID_AVD_HOME/TestPhone.ini"
           "$ANDROID_HOME/emulator/emulator" -list-avds
           BT="$ANDROID_HOME/build-tools/35.0.0"
           JAR="$ANDROID_HOME/platforms/android-35/android.jar"
@@ -67,10 +67,14 @@ jobs:
           adb install --no-incremental test.apk
           adb shell pm path io.github.wuzzz.crossdeskmesh
           adb shell pm list instrumentation | grep test.wudesk.notification
+          adb shell pm revoke io.github.wuzzz.crossdeskmesh android.permission.POST_NOTIFICATIONS
           adb shell settings put system screen_off_timeout 1800000
           adb shell appops set io.github.wuzzz.crossdeskmesh ACTIVATE_VPN allow
           adb shell cmd package compile -m speed -f io.github.wuzzz.crossdeskmesh
           adb shell cmd package compile -m speed -f test.wudesk.notification
+          # Software emulation on hosted Windows is slow during system startup.
+          # Only extend the disposable guest's OS startup budget. Keep app timers intact.
+          adb shell settings put global system_server_watchdog_timeout_ms 300000
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
@@ -88,7 +92,7 @@ jobs:
             fi
           done
           test -s disk/userdata-qemu.img
-          cp "$ANDROID_HOME/system-images/android-30/google_apis/x86_64/source.properties" disk/
+          cp "$ANDROID_HOME/system-images/android-33/google_apis/x86_64/source.properties" disk/
           tar -C disk -cf - . | zstd -T2 -3 -o phone.tar.zst
       - uses: actions/upload-artifact@v6
         with:
@@ -124,9 +128,9 @@ jobs:
       - name: Start disposable Android emulator
         shell: pwsh
         run: |
-          sdkmanager 'platform-tools' 'emulator' 'platforms;android-35' 'build-tools;35.0.0' 'system-images;android-30;google_apis;x86_64'
+          sdkmanager 'platform-tools' 'emulator' 'platforms;android-35' 'build-tools;35.0.0' 'system-images;android-33;google_apis;x86_64'
           if ($LASTEXITCODE) {throw 'Android SDK install failed'}
-          'no' | avdmanager create avd -n TestPhone -k 'system-images;android-30;google_apis;x86_64' --force
+          'no' | avdmanager create avd -n TestPhone -k 'system-images;android-33;google_apis;x86_64' --force
           if ($LASTEXITCODE) {throw 'AVD creation failed'}
           curl.exe -fsSL --retry 3 -o "$env:RUNNER_TEMP\avd.zip" https://dl.google.com/android/repository/emulator-windows_x64-10696886.zip
           if ($LASTEXITCODE) {throw 'AVD engine download failed'}
@@ -177,7 +181,7 @@ jobs:
           tar.exe -xf "prepared\phone.tar" -C "$avd"
           if ($LASTEXITCODE) {throw 'Extraction failed'}
           Get-ChildItem $avd | Select-Object Name,Length
-          $properties = "$env:ANDROID_HOME\system-images\android-30\google_apis\x86_64\source.properties"
+          $properties = "$env:ANDROID_HOME\system-images\android-33\google_apis\x86_64\source.properties"
           if ((Select-String -Path "$avd\source.properties" -Pattern '^Pkg.Revision').Line -ne (Select-String -Path $properties -Pattern '^Pkg.Revision').Line) { throw 'System image version mismatch' }
       - name: Boot Android, connect and verify Windows input and video
         shell: pwsh
@@ -194,19 +198,20 @@ jobs:
           Get-Content "$env:RUNNER_TEMP\emu-err.log" -Tail 8
           if (!(Get-Process 'qemu*' -ErrorAction SilentlyContinue)) {throw 'Emulator did not start'}
           adb devices
-          for ($i=0;$i -lt 210;$i++){
+          for ($i=0;$i -lt 280;$i++){
             if ($avdProc.HasExited) {throw "Emulator stopped at $i, exit $($avdProc.ExitCode)"}
             if ($i % 12 -eq 0) { adb devices; Get-Process 'qemu*' | Select-Object Name,CPU,WorkingSet }
             if (!(Get-Process 'qemu*' -ErrorAction SilentlyContinue)) {throw 'Emulator exited while booting'}
             if ((adb shell getprop sys.boot_completed 2>$null) -match '^1') {break}
             Start-Sleep 4
           }
-          if ($i -ge 210) {throw "no boot"}
+          if ($i -ge 280) {throw "no boot"}
           adb shell getprop ro.product.cpu.abilist
           adb shell getprop sys.boot_completed
           if ((adb shell getprop ro.product.cpu.abilist) -notmatch 'arm64-v8a') {throw 'ARM64 translation missing'}
           adb shell df -h /data
           adb shell service check package
+          adb shell settings get global system_server_watchdog_timeout_ms
           python -u mesh/tests/android_windows/accept.py
       - name: Report emulator state
         timeout-minutes: 1
