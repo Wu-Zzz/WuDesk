@@ -37,13 +37,17 @@ jobs:
           if ($LASTEXITCODE) {throw 'Android SDK install failed'}
           'no' | avdmanager create avd -n TestPhone -k 'system-images;android-30;google_apis;x86_64' --force
           if ($LASTEXITCODE) {throw 'AVD creation failed'}
+          curl.exe -fsSL --retry 3 -o "$env:RUNNER_TEMP\avd.zip" https://dl.google.com/android/repository/emulator-windows_x64-10696886.zip
+          if ($LASTEXITCODE) {throw 'AVD engine download failed'}
+          Move-Item "$env:ANDROID_HOME\emulator" "$env:RUNNER_TEMP\sdk-emulator"
+          7z x -y -bso0 "$env:RUNNER_TEMP\avd.zip" "-o$env:ANDROID_HOME"
+          if ($LASTEXITCODE) {throw 'AVD engine extraction failed'}
           adb start-server
           $emulator = "$env:ANDROID_HOME\emulator\emulator.exe"
           $env:ANDROID_I_WANT_MY_TCG="yes"
-          $avdProc = Start-Process -PassThru $emulator -ArgumentList '@TestPhone -memory 2048 -cores 1 -no-audio -no-boot-anim -no-snapshot -gpu off -accel off -no-metrics -skin 480x800 -feature -Vulkan -show-kernel -verbose -qemu -cpu max' -RedirectStandardOutput "$env:RUNNER_TEMP\emu.log" -RedirectStandardError "$env:RUNNER_TEMP\emu-err.log"
-          Start-Sleep 48
+          $avdProc = Start-Process -PassThru $emulator -ArgumentList '@TestPhone -memory 2048 -cores 1 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel off -no-metrics -skin 480x800 -feature -Vulkan -show-kernel' -RedirectStandardOutput "$env:RUNNER_TEMP\emu.log" -RedirectStandardError "$env:RUNNER_TEMP\emu-err.log"
+          Start-Sleep 45
           if ($avdProc.HasExited) {Write-Host "exit code $($avdProc.ExitCode)"}
-          Get-Process 'qemu*' -ErrorAction SilentlyContinue | Select-Object Name,CPU,WorkingSet
           adb devices
           Get-Content "$env:RUNNER_TEMP\emu.log" -Tail 12
           Get-Content "$env:RUNNER_TEMP\emu-err.log" -Tail 8
