@@ -139,3 +139,78 @@ func TestWuDeskRePunch(t *testing.T) {
 		}
 	}
 }
+
+// No peer list, explicit ping or second outbound packet. A dropped first
+// initiation would have to wait for WireGuard's five-second retransmission.
+func TestWuDeskColdHandshake(t *testing.T) {
+	ln := localhostListener{}
+	dm, cleanup := runDERPAndStun(t, t.Logf, ln, netip.MustParseAddr("127.0.0.1"))
+	defer cleanup()
+	a := newMagicStack(t, t.Logf, ln, dm)
+	defer a.Close()
+	b := newMagicStack(t, t.Logf, ln, dm)
+	defer b.Close()
+	stop := meshStacks(t.Logf, nil, a, b)
+	defer stop()
+	pkt := tuntest.Ping(b.IP(), a.IP())
+	deadline := time.After(3 * time.Second)
+	select {
+	case a.tun.Outbound <- pkt:
+	case <-deadline:
+		t.Fatal("sender stalled")
+	}
+	select {
+	case got := <-b.tun.Inbound:
+		if !bytes.Equal(got, pkt) {
+			t.Fatal("unexpected packet")
+		}
+	case <-deadline:
+		t.Fatal("first handshake missed discovery")
+	}
+	for _, s := range []*magicStack{a, b} {
+		if s.conn.metrics.inboundPacketsDERPTotal.Value() != 0 || s.conn.metrics.outboundPacketsDERPTotal.Value() != 0 {
+			t.Fatal("WireGuard traffic reached DERP")
+		}
+	}
+}
+
+func TestWuDeskHandshakeLifetime(t *testing.T) {
+	de := &endpoint{}
+	de.disco.Store(&endpointDisco{})
+	de.mu.Lock()
+	defer de.mu.Unlock()
+	defer de.wuCancelHandshakeLocked()
+	hold := func(buf ...[]byte) bool { return de.wuHoldHandshakeLocked(7, buf, 8) }
+	pkt := make([]byte, 8+148)
+	pkt[8] = 4
+	if hold(pkt) || hold(pkt[:8]) || hold() {
+		t.Fatal("queued data or empty packet")
+	}
+	pkt[8] = 1
+	if hold(pkt, pkt) || hold(pkt[:len(pkt)-1]) || !hold(pkt) {
+		t.Fatal("initiation filter")
+	}
+	pkt[8] = 0
+	h := de.wuPending
+	if h.packet[8] != 1 || h.flow != 7 || h.offset != 8 {
+		t.Fatal("buffer reuse or lost flow")
+	}
+	reply := make([]byte, 8+92)
+	reply[8] = 2
+	if !hold(reply) || de.wuPending == h {
+		t.Fatal("stale handshake retained")
+	}
+	de.resetLocked()
+	if de.wuPending != nil {
+		t.Fatal("pending handshake survived reset")
+	}
+	if !hold(reply) {
+		t.Fatal("reply not held")
+	}
+	de.mu.Unlock()
+	time.Sleep(wuHandshakeLifetime + 150*time.Millisecond)
+	de.mu.Lock()
+	if de.wuPending != nil {
+		t.Fatal("expired handshake retained")
+	}
+}

@@ -1,11 +1,11 @@
 {
-  "version": "1.7.10-3",
-  "androidVersionCode": 1071003,
-  "releaseName": "WuDesk 1.7.10-3",
+  "version": "1.7.10-4",
+  "androidVersionCode": 1071004,
+  "releaseName": "WuDesk 1.7.10-4",
   "downloads": {
     "android-arm64": {
-      "version": "1.7.10-3"
+      "version": "1.7.10-4"
     }
   },
-  "releaseNotes": "组网连接在认证前失败时，桌面端会自动重试一次。已知设备优先尝试同网段的已验证地址，组网不可用时可自动尝试已关联的公共 ID。ID 和 IP 密码分别保存。\n\nWindows 可在卸载独立 Tailscale 后从设备面板补装内置服务。安卓首页调整了 Tailscale 按钮和仅观看开关的位置。Mac 升级后可能需要重新授权屏幕录制和辅助功能。"
+  "releaseNotes": "优化 Windows、macOS 和安卓内置 Tailscale 的首次连接。点击连接后，如果直连或指定中继路径尚未就绪，WuDesk 会短暂保留握手包，路径就绪后立即发送。无需先打开设备列表。官方 DERP 仍仅用于发现和打洞。\n\nMac 升级后可能需要重新授权屏幕录制和辅助功能。"
 }
