@@ -69,9 +69,11 @@ def render(source, destination, digest):
 \tde.mu.Unlock()
 
     if !de.c.wuPathAllowed(udpAddr) {""", """de.lastSendAny = now
-    if !de.c.wuPathAllowed(udpAddr) && de.wuHoldHandshakeLocked(FLOW, buffs, offset) {
-        de.mu.Unlock()
-        return nil
+    if !de.c.wuPathAllowed(udpAddr) || now.After(de.trustBestAddrUntil) {
+        if de.wuHoldHandshakeLocked(FLOW, buffs, offset) && !de.c.wuPathAllowed(udpAddr) {
+            de.mu.Unlock()
+            return nil
+        }
     }
     de.mu.Unlock()
     return de.wuSendUDP(FLOW, udpAddr, buffs, offset)

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"github.com/tailscale/wireguard-go/tun/tuntest"
+	"net"
 	"net/netip"
 	"testing"
 	"time"
@@ -71,7 +72,7 @@ func TestWuDeskRelayIdentity(t *testing.T) {
 
 func TestWuDeskPathRefresh(t *testing.T) {
 	now := mono.Now()
-	de := &endpoint{}
+	de := &endpoint{c: &Conn{}}
 	de.disco.Store(&endpointDisco{})
 	de.bestAddr.ap = netip.MustParseAddrPort("192.0.2.1:41641")
 	de.trustBestAddrUntil = now.Add(time.Second)
@@ -143,6 +144,14 @@ func TestWuDeskRePunch(t *testing.T) {
 // No peer list, explicit ping or second outbound packet. A dropped first
 // initiation would have to wait for WireGuard's five-second retransmission.
 func TestWuDeskColdHandshake(t *testing.T) {
+	testFirstHandshake(t, false)
+}
+
+func TestWuDeskStaleHandshake(t *testing.T) {
+	testFirstHandshake(t, true)
+}
+
+func testFirstHandshake(t *testing.T, stale bool) {
 	ln := localhostListener{}
 	dm, cleanup := runDERPAndStun(t, t.Logf, ln, netip.MustParseAddr("127.0.0.1"))
 	defer cleanup()
@@ -152,6 +161,31 @@ func TestWuDeskColdHandshake(t *testing.T) {
 	defer b.Close()
 	stop := meshStacks(t.Logf, nil, a, b)
 	defer stop()
+	if stale {
+		// The old mapping still accepts UDP but no peer answers there.
+		sink, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer sink.Close()
+		until := time.Now().Add(3 * time.Second)
+		for {
+			a.conn.mu.Lock()
+			ep, ok := a.conn.peerMap.endpointForNodeKey(b.Public())
+			a.conn.mu.Unlock()
+			if ok {
+				ep.mu.Lock()
+				ep.bestAddr.epAddr = epAddr{ap: sink.LocalAddr().(*net.UDPAddr).AddrPort()}
+				ep.trustBestAddrUntil = mono.Now().Add(-time.Second)
+				ep.mu.Unlock()
+				break
+			}
+			if time.Now().After(until) {
+				t.Fatal("peer not ready")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
 	pkt := tuntest.Ping(b.IP(), a.IP())
 	deadline := time.After(3 * time.Second)
 	select {
@@ -175,7 +209,7 @@ func TestWuDeskColdHandshake(t *testing.T) {
 }
 
 func TestWuDeskHandshakeLifetime(t *testing.T) {
-	de := &endpoint{}
+	de := &endpoint{c: &Conn{}}
 	de.disco.Store(&endpointDisco{})
 	de.mu.Lock()
 	defer de.mu.Unlock()

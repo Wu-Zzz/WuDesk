@@ -94,6 +94,7 @@ func (c *Conn) wuRefresh(de *endpoint) {
 // per peer until its first usable UDP path arrives. Never retain data packets
 // or block WireGuard's send workers. All pending state is protected by de.mu.
 type wuHandshake struct {
+	tried        epAddr
 	packet       []byte
 	flow, offset int
 	timer        *time.Timer
@@ -114,6 +115,11 @@ func (de *endpoint) wuHoldHandshakeLocked(flow int, buffs [][]byte, offset int) 
 	// WireGuard reuses the original buffer after Send returns. Preserve the
 	// headroom required for the peer relay's Geneve header.
 	h := &wuHandshake{packet: bytes.Clone(buffs[0]), flow: flow, offset: offset}
+	// A cached address past its trust interval may still work. Keep its
+	// normal immediate send, but replay once if discovery picks a new path.
+	if addr := de.bestAddr.epAddr; de.c.wuPathAllowed(addr) {
+		h.tried = addr
+	}
 	de.wuPending = h
 	h.timer = time.AfterFunc(wuHandshakeLifetime, func() {
 		de.mu.Lock()
@@ -148,7 +154,7 @@ func (de *endpoint) wuPathReadyLocked() {
 		de.wuPending = nil
 		addr, expired := de.bestAddr.epAddr, de.expired
 		de.mu.Unlock()
-		if expired || de.c.closing.Load() || de.c.networkDown() {
+		if addr == h.tried || expired || de.c.closing.Load() || de.c.networkDown() {
 			return
 		}
 		if err := de.wuSendUDP(h.flow, addr, [][]byte{h.packet}, h.offset); err != nil {
