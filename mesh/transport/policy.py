@@ -56,6 +56,42 @@ def render(source, destination, digest):
     }
     if !c.havePrivateKey.Load() {""")
 
+    # Both pins send a single handshake packet. The newer Android pin also
+    # passes a flow index to its UDP writer and supports hybrid responses.
+    multi = "sendUDPBatch(flow int," in files[m]
+    flow = "flow" if multi else "0"
+    # The first network map may have a peer but no usable addresses yet.
+    # Probe only newly learned candidates while a handshake is outstanding.
+    change(e, "newIpps = append(newIpps, ipp)", """newIpps = append(newIpps, ipp)
+            if de.wuPending != nil {
+                de.startDiscoPingLocked(epAddr{ap: ipp}, mono.Now(), pingDiscovery, 0, nil)
+            }""")
+    change(e, "// If for some reason this gets very large, do some cleanup.", """if de.wuPending != nil {
+        de.startDiscoPingLocked(epAddr{ap: ep}, mono.Now(), pingDiscovery, 0, nil)
+    }
+    // If for some reason this gets very large, do some cleanup.""")
+    change(e, "de.bestAddr = v", "de.bestAddr = v\n\tde.wuPathReadyLocked()")
+    change(e, "de.expired = n.Expired()", """de.expired = n.Expired()
+    if de.expired { de.wuCancelHandshakeLocked() }""")
+    change(e, "func (de *endpoint) invalidateDiscoPathLocked() {",
+           "func (de *endpoint) invalidateDiscoPathLocked() {\n\tde.wuCancelHandshakeLocked()")
+    change(e, """de.lastSendAny = now
+\tde.mu.Unlock()
+
+    if !de.c.wuPathAllowed(udpAddr) {""", """de.lastSendAny = now
+    if !de.c.wuPathAllowed(udpAddr) || now.After(de.trustBestAddrUntil) {
+        if de.wuHoldHandshakeLocked(FLOW, buffs, offset) && !de.c.wuPathAllowed(udpAddr) {
+            de.mu.Unlock()
+            return nil
+        }
+    }
+    de.mu.Unlock()
+    return de.wuSendUDP(FLOW, udpAddr, buffs, offset)
+}
+
+func (de *endpoint) wuSendUDP(flow int, udpAddr epAddr, buffs [][]byte, offset int) error {
+    if !de.c.wuPathAllowed(udpAddr) {""".replace("FLOW", flow))
+
     # Require both the ACL grant and an identity match on full and incremental maps.
     change(m, "if !nodeHasCap(filt, maybeCandidate, self, peercap.RelayTarget)",
            "if !wuPinnedRelay(maybeCandidate.StableID(), wuRelayDigest) || !nodeHasCap(filt, maybeCandidate, self, peercap.RelayTarget)")
@@ -94,10 +130,13 @@ def render(source, destination, digest):
             de.c.wuPaths.Delete(de.bestAddr.epAddr)
         }
         if v.vni.IsSet() { de.c.wuPaths.Store(v.epAddr, v.wuRelay) }""")
-    change(e, "type endpoint struct {", "type endpoint struct {\n\twuLastRefresh mono.Time // protected by de.mu")
+    change(e, "type endpoint struct {", "type endpoint struct {\n\twuPending *wuHandshake\n\twuLastRefresh mono.Time // protected by de.mu")
     change(e, "de.lastFullPing = 0", "de.lastFullPing = 0\n\tde.wuLastRefresh = 0")
     change(e, "de.sendDiscoPingsLocked(now, true)", "de.wuRecoverLocked(now)\n\t\tde.sendDiscoPingsLocked(now, true)", 2)
     files["wudesk_policy.go"] = (HERE / "policy.go").read_text().replace("@RELAY_SHA256@", digest)
+    if multi:
+        change("wudesk_policy.go", "len(b) == device.MessageResponseSize",
+               "(len(b) == device.MessageResponseSize || len(b) == device.MessageHybridResponseSize)")
     replacements = {}
     for name, text in files.items():
         target = output / name

@@ -2,9 +2,12 @@
 package magicsock
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"time"
+
+	"github.com/tailscale/wireguard-go/device"
 
 	"tailscale.com/tailcfg"
 	"tailscale.com/tstime/mono"
@@ -85,4 +88,92 @@ func (c *Conn) wuRefresh(de *endpoint) {
 	}
 	c.mu.Unlock()
 	c.ReSTUN("wudesk-path-recovery")
+}
+
+// Discovery starts in endpoint.send. Keep at most one encrypted handshake
+// per peer until its first usable UDP path arrives. Never retain data packets
+// or block WireGuard's send workers. All pending state is protected by de.mu.
+type wuHandshake struct {
+	tried        epAddr
+	packet       []byte
+	flow, offset int
+	timer        *time.Timer
+}
+
+const wuHandshakeLifetime = 2 * time.Second
+
+func (de *endpoint) wuHoldHandshakeLocked(flow int, buffs [][]byte, offset int) bool {
+	if !hasUDPTransport || de.isWireguardOnly || de.disco.Load() == nil ||
+		len(buffs) != 1 || offset < 0 || offset >= len(buffs[0]) {
+		return false
+	}
+	b := buffs[0][offset:]
+	if !looksLikeInitiationMsg(b) && !(len(b) == device.MessageResponseSize && b[0] == device.MessageResponseType) {
+		return false
+	}
+	de.wuCancelHandshakeLocked()
+	// WireGuard reuses the original buffer after Send returns. Preserve the
+	// headroom required for the peer relay's Geneve header.
+	h := &wuHandshake{packet: bytes.Clone(buffs[0]), flow: flow, offset: offset}
+	// A cached address past its trust interval may still work. Keep its
+	// normal immediate send, but replay once if discovery picks a new path.
+	if addr := de.bestAddr.epAddr; de.c.wuPathAllowed(addr) {
+		h.tried = addr
+	}
+	de.wuPending = h
+	// A peer may still be starting when the first discovery ping arrives.
+	// Allow one more round only for this pending dial. No idle polling.
+	time.AfterFunc(400*time.Millisecond, func() {
+		de.mu.Lock()
+		defer de.mu.Unlock()
+		if de.wuPending != h || de.expired || de.c == nil || de.c.closing.Load() {
+			return
+		}
+		now := mono.Now()
+		for ap, st := range de.endpointState {
+			if !st.shouldDeleteLocked() && (st.lastPing.IsZero() || now.Sub(st.lastPing) >= 250*time.Millisecond) {
+				de.startDiscoPingLocked(epAddr{ap: ap}, now, pingDiscovery, 0, nil)
+			}
+		}
+	})
+	h.timer = time.AfterFunc(wuHandshakeLifetime, func() {
+		de.mu.Lock()
+		if de.wuPending == h {
+			de.wuPending = nil
+		}
+		de.mu.Unlock()
+	})
+	return true
+}
+
+func (de *endpoint) wuCancelHandshakeLocked() {
+	if h := de.wuPending; h != nil {
+		h.timer.Stop()
+		de.wuPending = nil
+	}
+}
+
+func (de *endpoint) wuPathReadyLocked() {
+	h := de.wuPending
+	if h == nil || !de.c.wuPathAllowed(de.bestAddr.epAddr) || !h.timer.Stop() {
+		return
+	}
+	// The pong handler can hold both Conn.mu and endpoint.mu. Do not write
+	// under either lock. Recheck after reset, replacement or relay revocation.
+	go func() {
+		de.mu.Lock()
+		if de.wuPending != h {
+			de.mu.Unlock()
+			return
+		}
+		de.wuPending = nil
+		addr, expired := de.bestAddr.epAddr, de.expired
+		de.mu.Unlock()
+		if addr == h.tried || expired || de.c.closing.Load() || de.c.networkDown() {
+			return
+		}
+		if err := de.wuSendUDP(h.flow, addr, [][]byte{h.packet}, h.offset); err != nil {
+			de.c.metrics.outboundPacketsDroppedErrors.Add(1)
+		}
+	}()
 }

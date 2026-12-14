@@ -5,7 +5,10 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"github.com/tailscale/wireguard-go/tun/tuntest"
+	"iter"
+	"net"
 	"net/netip"
+	"slices"
 	"testing"
 	"time"
 
@@ -71,7 +74,7 @@ func TestWuDeskRelayIdentity(t *testing.T) {
 
 func TestWuDeskPathRefresh(t *testing.T) {
 	now := mono.Now()
-	de := &endpoint{}
+	de := &endpoint{c: &Conn{}}
 	de.disco.Store(&endpointDisco{})
 	de.bestAddr.ap = netip.MustParseAddrPort("192.0.2.1:41641")
 	de.trustBestAddrUntil = now.Add(time.Second)
@@ -137,5 +140,148 @@ func TestWuDeskRePunch(t *testing.T) {
 		if s.conn.metrics.inboundPacketsDERPTotal.Value() != 0 || s.conn.metrics.outboundPacketsDERPTotal.Value() != 0 {
 			t.Fatal("data reached DERP")
 		}
+	}
+}
+
+// No peer list, explicit ping or second outbound packet. A dropped first
+// initiation would have to wait for WireGuard's five-second retransmission.
+func TestWuDeskColdHandshake(t *testing.T) {
+	testFirstHandshake(t, "cold")
+}
+
+func TestWuDeskStaleHandshake(t *testing.T) {
+	testFirstHandshake(t, "stale")
+}
+
+func TestWuDeskLateAddressHandshake(t *testing.T) {
+	testFirstHandshake(t, "late")
+}
+
+func TestWuDeskLostProbeHandshake(t *testing.T) {
+	testFirstHandshake(t, "lost")
+}
+
+type wuTestAddresses []netip.AddrPort
+
+func (a wuTestAddresses) All() iter.Seq2[int, netip.AddrPort] { return slices.All(a) }
+
+func testFirstHandshake(t *testing.T, scenario string) {
+	ln := localhostListener{}
+	dm, cleanup := runDERPAndStun(t, t.Logf, ln, netip.MustParseAddr("127.0.0.1"))
+	defer cleanup()
+	a := newMagicStack(t, t.Logf, ln, dm)
+	defer a.Close()
+	b := newMagicStack(t, t.Logf, ln, dm)
+	defer b.Close()
+	stop := meshStacks(t.Logf, nil, a, b)
+	defer stop()
+	var ep *endpoint
+	if scenario != "cold" {
+		until := time.Now().Add(3 * time.Second)
+		for {
+			a.conn.mu.Lock()
+			ep, _ = a.conn.peerMap.endpointForNodeKey(b.Public())
+			a.conn.mu.Unlock()
+			if ep != nil {
+				ep.mu.Lock()
+				if len(ep.endpointState) > 0 {
+					break
+				}
+				ep.mu.Unlock()
+			}
+			if time.Now().After(until) {
+				t.Fatal("peer not ready")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		switch scenario {
+		case "stale":
+			// The old mapping accepts UDP but no peer answers there.
+			sink, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+			if err != nil {
+				ep.mu.Unlock()
+				t.Fatal(err)
+			}
+			defer sink.Close()
+			ep.bestAddr.epAddr = epAddr{ap: sink.LocalAddr().(*net.UDPAddr).AddrPort()}
+			ep.trustBestAddrUntil = mono.Now().Add(-time.Second)
+		case "lost":
+			// A probe has just left, with no reply. The upstream rate
+			// limiter suppresses an immediate new ping from send().
+			for _, st := range ep.endpointState {
+				st.lastPing = mono.Now()
+			}
+		case "late":
+			clear(ep.endpointState)
+		}
+		ep.mu.Unlock()
+	}
+	pkt := tuntest.Ping(b.IP(), a.IP())
+	deadline := time.After(3 * time.Second)
+	select {
+	case a.tun.Outbound <- pkt:
+	case <-deadline:
+		t.Fatal("sender stalled")
+	}
+	if scenario == "late" {
+		delayed := netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), b.conn.LocalPort())
+		time.Sleep(100 * time.Millisecond)
+		ep.mu.Lock()
+		ep.setEndpointsLocked(wuTestAddresses{delayed})
+		ep.mu.Unlock()
+	}
+	select {
+	case got := <-b.tun.Inbound:
+		if !bytes.Equal(got, pkt) {
+			t.Fatal("unexpected packet")
+		}
+	case <-deadline:
+		t.Fatal("first handshake missed discovery")
+	}
+	for _, s := range []*magicStack{a, b} {
+		if s.conn.metrics.inboundPacketsDERPTotal.Value() != 0 || s.conn.metrics.outboundPacketsDERPTotal.Value() != 0 {
+			t.Fatal("WireGuard traffic reached DERP")
+		}
+	}
+}
+
+func TestWuDeskHandshakeLifetime(t *testing.T) {
+	de := &endpoint{c: &Conn{}}
+	de.disco.Store(&endpointDisco{})
+	de.mu.Lock()
+	defer de.mu.Unlock()
+	defer de.wuCancelHandshakeLocked()
+	hold := func(buf ...[]byte) bool { return de.wuHoldHandshakeLocked(7, buf, 8) }
+	pkt := make([]byte, 8+148)
+	pkt[8] = 4
+	if hold(pkt) || hold(pkt[:8]) || hold() {
+		t.Fatal("queued data or empty packet")
+	}
+	pkt[8] = 1
+	if hold(pkt, pkt) || hold(pkt[:len(pkt)-1]) || !hold(pkt) {
+		t.Fatal("initiation filter")
+	}
+	pkt[8] = 0
+	h := de.wuPending
+	if h.packet[8] != 1 || h.flow != 7 || h.offset != 8 {
+		t.Fatal("buffer reuse or lost flow")
+	}
+	reply := make([]byte, 8+92)
+	reply[8] = 2
+	if !hold(reply) || de.wuPending == h {
+		t.Fatal("stale handshake retained")
+	}
+	de.resetLocked()
+	if de.wuPending != nil {
+		t.Fatal("pending handshake survived reset")
+	}
+	if !hold(reply) {
+		t.Fatal("reply not held")
+	}
+	de.mu.Unlock()
+	time.Sleep(wuHandshakeLifetime + 150*time.Millisecond)
+	de.mu.Lock()
+	if de.wuPending != nil {
+		t.Fatal("expired handshake retained")
 	}
 }
