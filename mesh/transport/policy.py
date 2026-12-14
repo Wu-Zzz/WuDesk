@@ -60,6 +60,16 @@ def render(source, destination, digest):
     # passes a flow index to its UDP writer and supports hybrid responses.
     multi = "sendUDPBatch(flow int," in files[m]
     flow = "flow" if multi else "0"
+    # The first network map may have a peer but no usable addresses yet.
+    # Probe only newly learned candidates while a handshake is outstanding.
+    change(e, "newIpps = append(newIpps, ipp)", """newIpps = append(newIpps, ipp)
+            if de.wuPending != nil {
+                de.startDiscoPingLocked(epAddr{ap: ipp}, mono.Now(), pingDiscovery, 0, nil)
+            }""")
+    change(e, "// If for some reason this gets very large, do some cleanup.", """if de.wuPending != nil {
+        de.startDiscoPingLocked(epAddr{ap: ep}, mono.Now(), pingDiscovery, 0, nil)
+    }
+    // If for some reason this gets very large, do some cleanup.""")
     change(e, "de.bestAddr = v", "de.bestAddr = v\n\tde.wuPathReadyLocked()")
     change(e, "de.expired = n.Expired()", """de.expired = n.Expired()
     if de.expired { de.wuCancelHandshakeLocked() }""")

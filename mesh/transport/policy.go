@@ -121,6 +121,21 @@ func (de *endpoint) wuHoldHandshakeLocked(flow int, buffs [][]byte, offset int) 
 		h.tried = addr
 	}
 	de.wuPending = h
+	// A peer may still be starting when the first discovery ping arrives.
+	// Allow one more round only for this pending dial. No idle polling.
+	time.AfterFunc(400*time.Millisecond, func() {
+		de.mu.Lock()
+		defer de.mu.Unlock()
+		if de.wuPending != h || de.expired || de.c == nil || de.c.closing.Load() {
+			return
+		}
+		now := mono.Now()
+		for ap, st := range de.endpointState {
+			if !st.shouldDeleteLocked() && (st.lastPing.IsZero() || now.Sub(st.lastPing) >= 250*time.Millisecond) {
+				de.startDiscoPingLocked(epAddr{ap: ap}, now, pingDiscovery, 0, nil)
+			}
+		}
+	})
 	h.timer = time.AfterFunc(wuHandshakeLifetime, func() {
 		de.mu.Lock()
 		if de.wuPending == h {
